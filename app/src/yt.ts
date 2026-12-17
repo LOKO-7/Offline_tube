@@ -45,7 +45,7 @@ async function logNetworkOnce(): Promise<void> {
 }
 
 /** Try each client (and once more with a fresh session) until YouTube returns playable formats. */
-async function fetchInfo(videoId: string): Promise<any> {
+async function fetchInfo(videoId: string): Promise<{ info: any; client: string }> {
   await logNetworkOnce();
   let last = '';
   for (const fresh of [false, true]) {
@@ -56,7 +56,7 @@ async function fetchInfo(videoId: string): Promise<any> {
         const ps = info.playability_status;
         const n = info.streaming_data?.adaptive_formats?.length ?? 0;
         log(`getBasicInfo ${client}${fresh ? ' (sesiune nouă)' : ''}: ${ps?.status} ${ps?.reason ?? ''} · ${n} formate`);
-        if (ps?.status === 'OK' && n) return info;
+        if (ps?.status === 'OK' && n) return { info, client };
         last = `${ps?.status} ${ps?.reason ?? ''}`.trim();
       } catch (e) {
         last = (e as Error).message;
@@ -87,10 +87,11 @@ export type Meta = {
   audio?: { itag: number; size: number; bitrate: number };
   videos: VideoOption[];
   info: any;
+  client: string;
 };
 
 export async function getMeta(videoId: string): Promise<Meta> {
-  const info = await fetchInfo(videoId);
+  const { info, client } = await fetchInfo(videoId);
   const fmts: any[] = info.streaming_data?.adaptive_formats ?? [];
   // iOS plays AAC (mp4a.40.2) natively. Prefer itag 140 (~128 kbps).
   const aac = fmts.filter((f) => f.has_audio && !f.has_video && /mp4a\.40\.2/.test(f.mime_type))
@@ -114,17 +115,57 @@ export async function getMeta(videoId: string): Promise<Meta> {
     audio: aac[0] ? { itag: aac[0].itag, size: Number(aac[0].content_length ?? 0), bitrate: aac[0].bitrate } : undefined,
     videos,
     info,
+    client,
   };
+}
+
+type Resolved = { url: string; size: number };
+
+/**
+ * Get working download URLs for the given itags. Tests a 1 KB range of each URL first; on 403 it tries
+ * the next strategy (other client / fresh session), because YouTube may require extra tokens for some
+ * sessions. Every attempt is logged.
+ */
+async function resolveUrls(meta: Meta, itags: number[], signal: AbortSignal): Promise<Map<number, Resolved>> {
+  const strategies = [
+    { client: meta.client, fresh: false, reuse: true },
+    ...CLIENTS.filter((c) => c !== meta.client).map((client) => ({ client, fresh: false, reuse: false })),
+    ...CLIENTS.map((client) => ({ client, fresh: true, reuse: false })),
+  ];
+  for (const s of strategies) {
+    const label = `${s.client}${s.fresh ? ' (sesiune nouă)' : ''}`;
+    try {
+      signal.throwIfAborted();
+      const y = s.fresh ? await yt(true) : await yt();
+      const info = s.reuse ? meta.info : await y.getBasicInfo(meta.videoId, { client: s.client as any });
+      if (info.playability_status?.status !== 'OK') throw new Error(`${info.playability_status?.status} ${info.playability_status?.reason ?? ''}`);
+      const fmts: any[] = info.streaming_data?.adaptive_formats ?? [];
+      const out = new Map<number, Resolved>();
+      for (const itag of itags) {
+        const f = fmts.find((x) => x.itag === itag);
+        if (!f) throw new Error(`formatul ${itag} lipsește`);
+        const url: string = await f.decipher(y.session.player);
+        const probe = await relayFetch(`${url}&range=0-1023`, { signal });
+        if (probe.status !== 200 && probe.status !== 206) {
+          const snippet = (await probe.text().catch(() => '')).slice(0, 120).replace(/\s+/g, ' ');
+          throw new Error(`test ${itag}: HTTP ${probe.status}${snippet ? ` „${snippet}”` : ''}`);
+        }
+        out.set(itag, { url, size: Number(f.content_length) });
+      }
+      log(`linkuri valide cu ${label}`);
+      return out;
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
+      log(`strategie ${label}: ${(e as Error).message}`);
+    }
+  }
+  throw new Error('YouTube refuză descărcarea (HTTP 403) pentru toate variantele încercate');
 }
 
 const CHUNK = 8 * 1024 * 1024; // googlevideo throttles very large single requests; 8 MB ranges are fast.
 
-async function downloadFormat(meta: Meta, itag: number, fileName: string, onBytes: (n: number) => void, signal: AbortSignal): Promise<number> {
-  const y = await yt();
-  const format = (meta.info.streaming_data.adaptive_formats as any[]).find((f) => f.itag === itag);
-  if (!format) throw new Error(`Formatul ${itag} nu mai există`);
-  const url: string = await format.decipher(y.session.player);
-  const total = Number(format.content_length);
+async function downloadFormat(src: Resolved, fileName: string, onBytes: (n: number) => void, signal: AbortSignal): Promise<number> {
+  const { url, size: total } = src;
   if (!total) throw new Error('Mărime necunoscută pentru format');
   const w = await openWritable(fileName);
   try {
@@ -200,8 +241,10 @@ export async function downloadToLibrary(meta: Meta, kind: Kind, videoItag: numbe
   const totalBytes = meta.audio.size + (video?.size ?? 0);
   const t0 = performance.now();
   try {
-    await downloadFormat(meta, meta.audio.itag, tmpA, (n) => onProgress({ phase: 'Descarc audio', fraction: n / totalBytes }), signal);
-    if (video) await downloadFormat(meta, video.itag, tmpV, (n) => onProgress({ phase: 'Descarc video', fraction: (meta.audio!.size + n) / totalBytes }), signal);
+    onProgress({ phase: 'Pregătesc linkurile', fraction: 0 });
+    const urls = await resolveUrls(meta, video ? [meta.audio.itag, video.itag] : [meta.audio.itag], signal);
+    await downloadFormat(urls.get(meta.audio.itag)!, tmpA, (n) => onProgress({ phase: 'Descarc audio', fraction: n / totalBytes }), signal);
+    if (video) await downloadFormat(urls.get(video.itag)!, tmpV, (n) => onProgress({ phase: 'Descarc video', fraction: (meta.audio!.size + n) / totalBytes }), signal);
     const secs = (performance.now() - t0) / 1000;
     log(`descărcat ${(totalBytes / 1e6).toFixed(1)} MB în ${secs.toFixed(1)} s (${(totalBytes / 1e6 / secs).toFixed(1)} MB/s)`);
     signal.throwIfAborted();
