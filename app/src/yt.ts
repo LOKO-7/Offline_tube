@@ -23,6 +23,12 @@ export function yt(fresh = false): Promise<Innertube> {
   if (fresh) ytp = null;
   // fresh = new anonymous session (new visitor id), not taken from the cache.
   ytp ??= Innertube.create({ fetch: relayFetch, cache: new UniversalCache(true), enable_session_cache: !fresh })
+    .then((y) => {
+      // Without a visitor id YouTube answers "Sign in to confirm you're not a bot" (verified 18.12.2026).
+      const vd = y.session.context.client.visitorData;
+      log(`sesiune YouTube: visitorData ${vd ? `prezent (${vd.length} caractere)` : 'LIPSĂ'}`);
+      return y;
+    })
     .catch((e) => { ytp = null; throw e; });
   return ytp;
 }
