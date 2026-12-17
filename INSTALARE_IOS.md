@@ -19,7 +19,23 @@ Codul e același cu al aplicației web. Doar rețeaua diferă: `src/native-http.
 3. La fiecare push, GitHub Actions construiește aplicația pe un Mac virtual (`.github/workflows/ios.yml`). Rezultatul e `OflineTube.ipa`, nesemnat, atașat la un **Release**.
    - Repo privat: 2000 minute gratuite pe lună. Pe Mac contează de 10 ori, deci cam 200 de minute, adică ~20–30 de compilări pe lună.
 
-## Etapa 2 — SideStore (o singură dată, de pe PC)
+## Etapa 2 (varianta recomandată pentru tine) — AltStore Classic, pe care îl ai deja
+
+AltStore Classic instalează orice `.ipa`, inclusiv nesemnat, și îl semnează cu Apple ID-ul tău, exact ca SideStore.
+
+**Sloturi:** AltStore + Nuvio + Ofline Tube = **3 aplicații active**, adică exact limita Apple ID-ului gratuit. Ofline Tube folosește un singur App ID (nu are extensii). Nu trebuie să instalezi SideStore și nu se strică Nuvio.
+
+**Pași:**
+1. Descarci `OflineTube.ipa` din Release, pe iPhone (Safari → Files → Downloads).
+2. Verifici că AltServer-ul (Remote AltServer) e disponibil, la fel ca la refresh-ul pentru Nuvio.
+3. AltStore → **My Apps** → **+** (stânga sus) → alegi `OflineTube.ipa`.
+4. Reînnoirea la 7 zile se face la fel ca pentru Nuvio.
+
+**Notă:** AltStore **PAL** nu poate instala `.ipa`-uri arbitrare, ci doar aplicații notarizate din surse. Folosește **Classic**.
+
+**Dacă reapare eroarea HTTP 503 de la Apple** (ai avut-o la uYouEnhanced): e o problemă temporară a serverelor Apple sau o limitare de rată. Reîncearcă după câteva ore. Dacă persistă, treci pe SideStore (mai jos).
+
+## Etapa 2 (alternativă) — SideStore (o singură dată, de pe PC)
 
 Sursă: https://docs.sidestore.io/docs/installation/prerequisites și https://docs.sidestore.io/docs/installation/install. Docs-urile nu menționează explicit iOS 26/27; vedem la instalare dacă apar probleme.
 

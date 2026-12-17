@@ -6,6 +6,7 @@ import {
   type InputVideoTrack, type InputAudioTrack,
 } from 'mediabunny';
 import { relayFetch } from './relay';
+import { isNative } from './native-http';
 import { openWritable, getFile, removeFile } from './files';
 import { putItem, type Item, type Kind } from './db';
 import { log } from './log';
@@ -13,15 +14,52 @@ import { log } from './log';
 // YouTube.js needs a JS evaluator to solve the player's signature/"n" challenges. The browser is one.
 Platform.shim.eval = async (data: { output: string }) => new Function(data.output)();
 
-// VISIONOS: tested 17.12.2026 — gives direct URLs (no PO token) for AAC + H.264 up to 1080p.
-const CLIENT = 'VISIONOS' as const;
+// Clients tried in order. VISIONOS (tested 17.12.2026) gives direct URLs without PO token for
+// AAC + H.264 up to 1080p; ANDROID_VR is the yt-dlp "no PO token" fallback.
+const CLIENTS = ['VISIONOS', 'ANDROID_VR'] as const;
 
 let ytp: Promise<Innertube> | null = null;
-export function yt(): Promise<Innertube> {
-  ytp ??= Innertube.create({ fetch: relayFetch, cache: new UniversalCache(true) }).catch((e) => { ytp = null; throw e; });
+export function yt(fresh = false): Promise<Innertube> {
+  if (fresh) ytp = null;
+  // fresh = new anonymous session (new visitor id), not taken from the cache.
+  ytp ??= Innertube.create({ fetch: relayFetch, cache: new UniversalCache(true), enable_session_cache: !fresh })
+    .catch((e) => { ytp = null; throw e; });
   return ytp;
 }
 export function resetYt(): void { ytp = null; }
+
+let ipLogged = false;
+async function logNetworkOnce(): Promise<void> {
+  if (ipLogged) return;
+  ipLogged = true;
+  try {
+    const r = await relayFetch('https://api.ipify.org?format=json');
+    log(`rețea: ${isNative ? 'nativ (direct de pe telefon)' : 'web (prin releu)'} · IP văzut de internet: ${(await r.json()).ip}`);
+  } catch (e) { log(`rețea: ${isNative ? 'nativ' : 'web'} · IP necunoscut (${(e as Error).message})`); }
+}
+
+/** Try each client (and once more with a fresh session) until YouTube returns playable formats. */
+async function fetchInfo(videoId: string): Promise<any> {
+  await logNetworkOnce();
+  let last = '';
+  for (const fresh of [false, true]) {
+    const y = await yt(fresh);
+    for (const client of CLIENTS) {
+      try {
+        const info = await y.getBasicInfo(videoId, { client });
+        const ps = info.playability_status;
+        const n = info.streaming_data?.adaptive_formats?.length ?? 0;
+        log(`getBasicInfo ${client}${fresh ? ' (sesiune nouă)' : ''}: ${ps?.status} ${ps?.reason ?? ''} · ${n} formate`);
+        if (ps?.status === 'OK' && n) return info;
+        last = `${ps?.status} ${ps?.reason ?? ''}`.trim();
+      } catch (e) {
+        last = (e as Error).message;
+        log(`getBasicInfo ${client} eroare: ${last}`);
+      }
+    }
+  }
+  throw new Error(`YouTube: ${last}`);
+}
 
 export function parseVideoId(text: string): string | null {
   const s = text.trim();
@@ -46,10 +84,7 @@ export type Meta = {
 };
 
 export async function getMeta(videoId: string): Promise<Meta> {
-  const y = await yt();
-  const info = await y.getBasicInfo(videoId, { client: CLIENT });
-  const ps = info.playability_status;
-  if (ps?.status !== 'OK') throw new Error(`YouTube: ${ps?.status} ${ps?.reason ?? ''}`.trim());
+  const info = await fetchInfo(videoId);
   const fmts: any[] = info.streaming_data?.adaptive_formats ?? [];
   // iOS plays AAC (mp4a.40.2) natively. Prefer itag 140 (~128 kbps).
   const aac = fmts.filter((f) => f.has_audio && !f.has_video && /mp4a\.40\.2/.test(f.mime_type))
