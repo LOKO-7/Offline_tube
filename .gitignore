@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dev-dist/
+*.m4a
+*.mp4
+*.tmp
+.wrangler/
+relay/.dev.vars
+relay/.relay-key
+
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+/.wrangler/

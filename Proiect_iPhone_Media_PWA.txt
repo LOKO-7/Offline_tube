@@ -1,0 +1,108 @@
+PROIECT PERSONAL iPHONE – PLAYER MULTIMEDIA OFFLINE ȘI DESCĂRCĂRI
+Document de lucru pentru Claude Code / Codex
+11 decembrie 2026
+
+1. CONTEXT ȘI OBIECTIV
+Discuția a pornit de la nevoia de a asculta muzică și a viziona clipuri offline pe iPhone, inclusiv în avion, fără YouTube Premium sau alte abonamente. Obiectivul este dezvoltarea unei aplicații personale asemănătoare funcțional cu uYouEnhanced, fără publicare într-un magazin, fără refresh la 7 zile, fără abonament Apple Developer și, ideal, fără calculator sau server personal pornit. Fișierele trebuie să rămână pe telefon, cu management complet al spațiului ocupat. Descărcările trebuie limitate la materiale pentru care există dreptul sau permisiunea necesară.
+
+2. CERINȚE EXPRIMATE DE UTILIZATOR
+- Aplicație exclusiv pentru uz personal, fără distribuție publică.
+- Gratuită, fără abonament și fără resemnare periodică.
+- Căutare și/sau introducerea linkurilor YouTube, descărcare audio și video.
+- Player integrat, nu dependență de VLC.
+- Redare offline, inclusiv în modul avion; ideal, redare în fundal și cu ecranul blocat.
+- Bibliotecă locală și managementul descărcărilor.
+- Ștergerea materialelor individual sau în grup pentru eliberarea spațiului.
+- Stocare locală pe iPhone, nu bibliotecă în cloud.
+- Preferință pentru procesare direct pe telefon și independență de PC.
+- Dezvoltare posibilă cu Claude Code sau Codex pe Windows.
+
+3. ISTORICUL DISCUȚIEI ȘI SOLUȚII EXISTENTE
+Palladium: aplicație open-source bazată pe yt-dlp și FFmpeg. Descarcă audio/video și permite exportul fișierelor. În discuție a fost tratată ca un downloader, nu ca un player muzical complet; funcțiile exacte ale versiunii curente trebuie verificate. Poate fi folosită împreună cu VLC, dar utilizatorul preferă o singură aplicație integrată.
+https://github.com/tfourj/Palladium
+https://getpalladium.app/downloads/
+
+uYouEnhanced: versiune modificată a aplicației YouTube, cu funcții de descărcare, bibliotecă și player integrat, redare în fundal, Picture-in-Picture și blocare reclame. Descărcarea și procesarea multimedia se pot realiza nativ pe telefon. În discuție a fost menționată utilizarea FFmpegKitNext pentru combinare/conversie; mecanismul exact trebuie verificat în codul versiunii relevante. Nu presupune că folosește yt-dlp sau că toate descărcările funcționează în orice versiune.
+https://github.com/arichornlover/uYouEnhanced
+Sursă AltStore Classic menționată anterior (de reverificat):
+https://raw.githubusercontent.com/arichornlover/arichornlover.github.io/main/apps.json
+
+Cobalt: interfață web pentru descărcări; disponibilitatea suportului YouTube poate varia. VLC: player gratuit pentru fișiere locale, nu downloader YouTube.
+https://cobalt.tools/
+https://apps.apple.com/app/vlc-media-player/id650377962
+
+4. ALTSTORE CLASSIC VS PAL
+Utilizatorul are două versiuni AltStore pe iPhone. Stremio instalat prin una dintre ele funcționează de luni de zile fără refresh; explicația probabilă este AltStore PAL. Nuvio a fost instalat prin Classic și folosește Remote AltServer pentru refresh.
+Classic: semnare prin cont Apple gratuit, în mod obișnuit 7 zile, limită standard de trei aplicații active, inclusiv AltStore; permite instalarea IPA. Instalarea uYouEnhanced a întâmpinat eroarea:
+"Apple's authentication servers returned an error (HTTP 503). This is most likely a problem on Apple's end, or you may have been rate limited. Please wait and try again later."
+Cauza exactă nu a fost stabilită. Posibile probleme de autentificare, limitare temporară sau comunicare AltServer.
+PAL: distribuție alternativă în UE, fără refresh la 7 zile, aplicații notarizate de Apple. Nu permite instalarea arbitrară a oricărui IPA. Palladium și Stremio au fost identificate anterior drept disponibile prin PAL; verifică disponibilitatea actuală.
+Pentru propria aplicație nativă prin PAL: în general cont Apple Developer plătit (99 USD/an), App Store Connect, autorizarea distribuției alternative, notarizare, pachet ADP, găzduire și sursă compatibilă cu marketplace-ul. Nu este necesară publicarea în App Store. Verifică acordurile, taxele și cerințele curente înainte de implementare. Nu presupune că notarizarea sau distribuția privată sunt garantate.
+https://developer.apple.com/programs/
+https://developer.altstore.io/
+https://faq.altstore.io/developers/distribute-with-altstore-pal
+https://faq.altstore.io/developers/make-a-source
+
+5. PWA – CE ESTE POSIBIL
+O Progressive Web App poate fi instalată pe ecranul principal fără App Store, fără semnare Apple și fără refresh. Poate funcționa offline cu Service Worker, interfață proprie, player audio/video HTML5, bibliotecă locală, playlisturi, shuffle, repeat, managementul fișierelor și spațiului ocupat. Necesită o origine HTTPS stabilă pentru funcțiile relevante și instalarea inițială; aplicația nu trebuie să fie listată public. Găzduirea privată este posibilă.
+Limitări: CORS, izolarea codului web, suspendarea în fundal de iOS, limite de memorie și stocare, posibilitatea de evacuare a datelor, redarea automată a următoarei melodii cu telefonul blocat. Nu este echivalentă cu o aplicație nativă.
+
+6. BRAVE ȘI DESCĂRCĂRILE
+Utilizatorul a observat că Brave poate reda YouTube fără reclame și în fundal. Brave este o aplicație nativă cu funcții proprii de browser, nu o simplă pagină web. A avut și funcția Brave Playlist pentru salvarea/redarea offline a unor materiale. În discuție s-a menționat eliminarea funcției de descărcare offline în 2026 din cauza regulilor Apple; această afirmație și starea actuală trebuie reverificate.
+Întrebarea utilizatorului: putem instala o PWA prin Brave, în loc de Safari, pentru a beneficia de avantajele Brave?
+Concluzie: deschiderea unei aplicații web într-o filă Brave poate beneficia de Shields și funcții ale browserului, dar JavaScript nu primește acces la API-urile native de descărcare sau la cereri HTTP fără CORS. O aplicație web independentă de pe Home Screen nu moștenește automat Brave Shields. Suportul exact pentru instalarea PWA din Brave pe iOS trebuie verificat; răspunsul anterior a fost contradictoriu în această privință și nu trebuie tratat drept confirmare a disponibilității funcției.
+O versiune nativă derivată din codul Brave ar avea alte posibilități tehnice, dar revine problema semnării, compilării și distribuției iOS. Nu este direcția recomandată pentru un MVP simplu.
+https://github.com/brave/brave-ios
+
+7. ARHITECTURI ANALIZATE
+A. PWA pură: toate operațiile în browser. Cea mai apropiată de obiectivul final, dar accesul la fluxuri YouTube poate fi blocat de CORS și alte restricții. Fezabilitatea descărcării directe nu este demonstrată.
+B. PWA + proxy cloud: proxy intermediază cereri HTTP, iar procesarea și fișierele finale rămân pe iPhone. Cloudflare Workers a fost propus ca posibil serviciu gratuit. Necesită testarea limitelor de trafic, compatibilității, autentificării, termenilor serviciului și disponibilității. Nu este o soluție garantată și traficul trece printr-un serviciu extern.
+C. PWA + backend pe PC: Python/FastAPI, yt-dlp și FFmpeg descarcă/procesează pe calculator, apoi trimit fișierul pe telefon. Acces privat HTTPS prin Tailscale, de exemplu. Ștergerea automată a fișierelor temporare după transfer verificat. PC-ul trebuie pornit pentru descărcări, dar nu pentru redarea offline.
+D. PWA + Apple Shortcuts: variantă de investigat prioritar pentru autonomie. Shortcuts poate face cereri HTTP în afara contextului CORS al paginii web și poate salva fișiere în Files. PWA ar gestiona interfața și redarea. Nu s-a demonstrat că Shortcuts poate extrage fiabil fluxuri YouTube sau că poate scrie direct în OPFS. O variantă de transfer este importul explicit al fișierului din Files în PWA. Trebuie testate automatizarea, dimensiunea fișierelor, fluxul de revenire în aplicație și operațiile de ștergere pentru a evita duplicatele.
+E. Aplicație nativă: cea mai bună integrare cu iOS, procesare și stocare locală, dar distribuția gratuită fără expirare rămâne obstacolul.
+
+8. STACK TEHNIC PROPUS
+Frontend: React + TypeScript + Vite; Tailwind CSS opțional.
+PWA: manifest, iconițe, Service Worker, cache al interfeței pentru offline.
+Player: HTMLMediaElement (audio/video), Media Session API pentru Lock Screen, controale play/pause, seek, next, previous, shuffle, repeat.
+Fișiere: OPFS (Origin Private File System), accesat cu navigator.storage.getDirectory(); alternativ IndexedDB/Blob dacă este necesar și testat.
+Metadate: IndexedDB, cu ID unic, titlu, autor, durată, tip, mime, dimensiune reală, cale internă, dată, copertă, playlisturi.
+Stocare: navigator.storage.estimate() pentru estimări și navigator.storage.persist() pentru solicitarea persistenței (nu garantează aprobarea). Safari/WebKit poate acorda o cotă de ordinul a 60% din capacitatea discului unei origini în anumite condiții; nu este o rezervare de spațiu garantată. Verifică versiunea iOS și spațiul disponibil.
+YouTube.js: bibliotecă JavaScript pentru API-uri interne YouTube; suportul browser poate necesita proxy. API-urile interne se pot schimba.
+https://github.com/LuanRT/YouTube.js
+FFmpeg.wasm: procesare multimedia locală în browser, mai lentă și cu consum de memorie; build-ul multithread poate necesita cross-origin isolation. Preferă formate deja compatibile cu iOS, fără transcodare, când este posibil.
+https://github.com/ffmpegwasm/ffmpeg.wasm
+Backend opțional: Python + FastAPI + yt-dlp + FFmpeg.
+https://github.com/yt-dlp/yt-dlp
+https://ffmpeg.org/
+https://tailscale.com/
+Documentație web: https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system
+https://webkit.org/blog/14403/updates-to-storage-policy/
+https://developer.mozilla.org/en-US/docs/Web/API/Media_Session_API
+
+9. INTERFAȚA PROPUSĂ (PROTOTIPUL MyMedia)
+Design dark, mobil, trei secțiuni principale: Bibliotecă, Descarcă, Stocare.
+Bibliotecă: filtre Toate/Muzică/Video; listă cu titlu, copertă, durată, dimensiune, buton redare și ștergere; căutare, sortare, playlisturi.
+Descarcă: link sursă, alegere audio/video, format și calitate, progres, stare, anulare, retry, erori clare. Căutare integrată doar după validarea soluției de acces la sursă.
+Stocare: total ocupat, audio/video separat, limită configurabilă, sortare după mărime, ștergere multiplă și ștergere totală cu confirmare.
+Mini-player persistent: copertă, titlu, play/pause, progres; player extins cu controale de navigare, shuffle și repeat. Prototipul din conversație a fost doar demonstrativ, fără redare sau descărcare reală.
+
+10. PROOF OF CONCEPT – ÎNAINTE DE INTERFAȚA COMPLETĂ
+1. Construiește PWA minimă, instaleaz-o pe iPhone și verifică lansarea în modul avion.
+2. Importă un fișier audio autorizat din Files, salvează-l în OPFS și înregistrează metadatele.
+3. Redă fișierul offline după închiderea și redeschiderea aplicației.
+4. Testează redarea cu ecran blocat, schimbarea automată a pieselor și controalele Lock Screen.
+5. Testează un clip video de aproximativ 500 MB fără a încărca inutil întregul fișier în RAM; verifică seek, memorie și stabilitate.
+6. Șterge fișierul, verifică ștergerea reală din OPFS și actualizarea bibliotecii. Testează duplicate, descărcări întrerupte și lipsa spațiului.
+7. Investigă Shortcuts: cereri HTTP către o sursă autorizată, salvare în Files, import în PWA. Determină ce poate fi automatizat pe iOS.
+8. Testează accesul direct din browser și motivele eventualelor erori CORS. Nu promite eliminarea restricțiilor prin simpla utilizare Brave.
+9. Dacă soluția autonomă nu funcționează, testează proxy cloud; backendul pe PC este ultima variantă de rezervă dintre arhitecturile web discutate.
+10. Verifică funcționarea după restart telefon, actualizare PWA, zile de neutilizare, presiune pe stocare și lipsa completă a conexiunii.
+Criteriu de succes: aplicația funcționează offline, nu cere refresh și păstrează biblioteca local, iar descărcarea materialelor autorizate este fiabilă fără PC dacă arhitectura aleasă permite acest lucru.
+
+11. PROMPT DE PORNIRE PENTRU CLAUDE CODE / CODEX
+Vreau să dezvolt o aplicație multimedia personală pentru iPhone, instalabilă ca PWA, fără App Store, fără AltStore, fără Apple Developer Program și fără refresh la 7 zile. Vreau player audio/video, redare offline, inclusiv în modul avion, redare în fundal dacă iOS permite, bibliotecă și playlisturi, management complet al descărcărilor și al spațiului ocupat, ștergere reală a fișierelor și stocare exclusiv locală pentru biblioteca finală. Vreau să pot salva conținut audio/video din surse pentru care am permisiune de descărcare, inclusiv YouTube unde este permis. Ideal nu vreau server extern sau calculator pornit. Dezvolt pe Windows.
+Înainte să scrii aplicația completă, investighează documentația actuală WebKit/iOS, Brave, Shortcuts, OPFS, Media Session API, YouTube.js și FFmpeg.wasm. Separă capabilitățile dovedite de ipoteze. Compară PWA pură, PWA + Shortcuts, PWA + proxy cloud și PWA + backend local. Nu presupune că Brave elimină CORS pentru codul paginii sau că Shortcuts poate accesa OPFS. Construiește întâi un MVP cu React/TypeScript/Vite, Service Worker, IndexedDB, OPFS și player local. Implementează importul unui fișier audio/video autorizat, redarea offline și ștergerea. Furnizează instrucțiuni de instalare prin HTTPS privat și testare pe iPhone. După validare, implementează mecanismul de descărcare fezabil și interfața completă. Nu folosi servicii plătite sau nu publica aplicația fără acordul meu. Documentează limitările, riscurile și rezultatele testelor. Nu implementa un proxy deschis; dacă este necesar, protejează accesul, validează URL-urile și limitează traficul.
+
+12. STADIUL PROIECTULUI ȘI INCERTITUDINI
+Proiectul este în faza de analiză. Nu există încă aplicație funcțională, cod testat pe iPhone sau arhitectură de descărcare validată. Niciuna dintre variantele fără backend nu a fost demonstrată în discuție. Nu s-a confirmat versiunea actuală a tuturor proiectelor sau valabilitatea tuturor linkurilor. Acest document consolidează discuțiile și adaugă un plan tehnic de testare; nu este o transcriere textuală integrală. Deciziile de stack, design și ordine a testelor sunt propuneri, nu cerințe definitive ale utilizatorului.

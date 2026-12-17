@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ofline-tube",
+  "compatibility_date": "2026-12-16",
+  // Static site only (the PWA). No server code; user media never reaches Cloudflare storage.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

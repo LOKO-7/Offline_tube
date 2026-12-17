@@ -1,0 +1,4 @@
+name = "ofline-tube-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+# Secret key: set with `npx wrangler secret put RELAY_KEY` (never commit it).

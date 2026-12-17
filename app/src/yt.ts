@@ -1,0 +1,185 @@
+// YouTube access: metadata + format selection + chunked download into OPFS + remux to a standard MP4/M4A.
+import { Innertube, Platform, UniversalCache } from 'youtubei.js/web';
+import {
+  Input, Output, Mp4OutputFormat, StreamTarget, BlobSource, ALL_FORMATS,
+  EncodedPacketSink, EncodedVideoPacketSource, EncodedAudioPacketSource,
+  type InputVideoTrack, type InputAudioTrack,
+} from 'mediabunny';
+import { relayFetch } from './relay';
+import { openWritable, getFile, removeFile } from './files';
+import { putItem, type Item, type Kind } from './db';
+import { log } from './log';
+
+// YouTube.js needs a JS evaluator to solve the player's signature/"n" challenges. The browser is one.
+Platform.shim.eval = async (data: { output: string }) => new Function(data.output)();
+
+// VISIONOS: tested 17.12.2026 — gives direct URLs (no PO token) for AAC + H.264 up to 1080p.
+const CLIENT = 'VISIONOS' as const;
+
+let ytp: Promise<Innertube> | null = null;
+export function yt(): Promise<Innertube> {
+  ytp ??= Innertube.create({ fetch: relayFetch, cache: new UniversalCache(true) }).catch((e) => { ytp = null; throw e; });
+  return ytp;
+}
+export function resetYt(): void { ytp = null; }
+
+export function parseVideoId(text: string): string | null {
+  const s = text.trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    if (u.hostname.endsWith('youtu.be')) return u.pathname.slice(1, 12) || null;
+    const v = u.searchParams.get('v');
+    if (v) return v.slice(0, 11);
+    const m = u.pathname.match(/\/(shorts|embed|live|v)\/([\w-]{11})/);
+    if (m) return m[2];
+  } catch { /* not a URL */ }
+  return null;
+}
+
+export type VideoOption = { label: string; itag: number; height: number; size: number };
+export type Meta = {
+  videoId: string; title: string; author: string; duration: number; thumbUrl?: string;
+  audio?: { itag: number; size: number; bitrate: number };
+  videos: VideoOption[];
+  info: any;
+};
+
+export async function getMeta(videoId: string): Promise<Meta> {
+  const y = await yt();
+  const info = await y.getBasicInfo(videoId, { client: CLIENT });
+  const ps = info.playability_status;
+  if (ps?.status !== 'OK') throw new Error(`YouTube: ${ps?.status} ${ps?.reason ?? ''}`.trim());
+  const fmts: any[] = info.streaming_data?.adaptive_formats ?? [];
+  // iOS plays AAC (mp4a.40.2) natively. Prefer itag 140 (~128 kbps).
+  const aac = fmts.filter((f) => f.has_audio && !f.has_video && /mp4a\.40\.2/.test(f.mime_type))
+    .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+  // H.264 (avc1) video-only tracks, best per height, max 1080p.
+  const byHeight = new Map<number, any>();
+  for (const f of fmts) {
+    if (!f.has_video || f.has_audio || !/avc1/.test(f.mime_type) || !f.height || f.height > 1080) continue;
+    const cur = byHeight.get(f.height);
+    if (!cur || (f.bitrate ?? 0) > (cur.bitrate ?? 0)) byHeight.set(f.height, f);
+  }
+  const videos = [...byHeight.values()].sort((a, b) => a.height - b.height)
+    .map((f) => ({ label: f.quality_label ?? `${f.height}p`, itag: f.itag, height: f.height, size: Number(f.content_length ?? 0) }));
+  const thumbs: any[] = info.basic_info.thumbnail ?? [];
+  return {
+    videoId,
+    title: info.basic_info.title ?? videoId,
+    author: info.basic_info.author ?? '',
+    duration: info.basic_info.duration ?? 0,
+    thumbUrl: thumbs.sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url,
+    audio: aac[0] ? { itag: aac[0].itag, size: Number(aac[0].content_length ?? 0), bitrate: aac[0].bitrate } : undefined,
+    videos,
+    info,
+  };
+}
+
+const CHUNK = 8 * 1024 * 1024; // googlevideo throttles very large single requests; 8 MB ranges are fast.
+
+async function downloadFormat(meta: Meta, itag: number, fileName: string, onBytes: (n: number) => void, signal: AbortSignal): Promise<number> {
+  const y = await yt();
+  const format = (meta.info.streaming_data.adaptive_formats as any[]).find((f) => f.itag === itag);
+  if (!format) throw new Error(`Formatul ${itag} nu mai există`);
+  const url: string = await format.decipher(y.session.player);
+  const total = Number(format.content_length);
+  if (!total) throw new Error('Mărime necunoscută pentru format');
+  const w = await openWritable(fileName);
+  try {
+    for (let start = 0; start < total; start += CHUNK) {
+      const end = Math.min(start + CHUNK, total) - 1;
+      let buf: ArrayBuffer | null = null;
+      for (let attempt = 1; attempt <= 3 && !buf; attempt++) {
+        signal.throwIfAborted();
+        const r = await relayFetch(`${url}&range=${start}-${end}`, { signal });
+        if (r.ok) buf = await r.arrayBuffer();
+        else {
+          log(`chunk ${start}-${end} HTTP ${r.status} (încercarea ${attempt})`);
+          if (attempt === 3) throw new Error(`Descărcare eșuată: HTTP ${r.status}`);
+        }
+      }
+      await w.write({ type: 'write', position: start, data: buf! });
+      onBytes(end + 1);
+    }
+    await w.close();
+  } catch (e) {
+    try { await w.abort(); } catch { /* ignore */ }
+    throw e;
+  }
+  return total;
+}
+
+/** Remux (no re-encoding) one audio and optionally one video file into a standard MP4 in OPFS. */
+async function remux(out: string, audioFile: string, videoFile: string | null, onProgress: (p: number) => void, duration: number): Promise<void> {
+  const aIn = new Input({ source: new BlobSource(await getFile(audioFile)), formats: ALL_FORMATS });
+  const vIn = videoFile ? new Input({ source: new BlobSource(await getFile(videoFile)), formats: ALL_FORMATS }) : null;
+  const at = await aIn.getPrimaryAudioTrack();
+  const vt = vIn ? await vIn.getPrimaryVideoTrack() : null;
+  if (!at) throw new Error('Nu am găsit pista audio');
+  if (vIn && !vt) throw new Error('Nu am găsit pista video');
+
+  const writable = await openWritable(out);
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new StreamTarget(writable as any) });
+  const aSrc = new EncodedAudioPacketSource(at.codec!);
+  output.addAudioTrack(aSrc);
+  let vSrc: EncodedVideoPacketSource | null = null;
+  if (vt) { vSrc = new EncodedVideoPacketSource(vt.codec!); output.addVideoTrack(vSrc); }
+  await output.start();
+
+  const pump = async (track: InputAudioTrack | InputVideoTrack, src: EncodedAudioPacketSource | EncodedVideoPacketSource, report: boolean) => {
+    const cfg = await track.getDecoderConfig();
+    let first = true;
+    for await (const p of new EncodedPacketSink(track).packets()) {
+      await (src as any).add(p, first ? { decoderConfig: cfg } : undefined);
+      first = false;
+      if (report && duration) onProgress(Math.min(1, p.timestamp / duration));
+    }
+    src.close();
+  };
+  await Promise.all([pump(at, aSrc, !vt), vt && vSrc ? pump(vt, vSrc, true) : Promise.resolve()]);
+  await output.finalize();
+  onProgress(1);
+}
+
+async function fetchThumb(url?: string): Promise<Blob | undefined> {
+  if (!url) return undefined;
+  try { const r = await relayFetch(url); return r.ok ? await r.blob() : undefined; } catch { return undefined; }
+}
+
+export type Progress = { phase: string; fraction: number };
+
+export async function downloadToLibrary(meta: Meta, kind: Kind, videoItag: number | null, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<Item> {
+  if (!meta.audio) throw new Error('Nu există pistă audio AAC pentru acest clip');
+  const id = `${meta.videoId}.${kind}`;
+  const tmpA = `${id}.a.tmp`, tmpV = `${id}.v.tmp`;
+  const final = `${id}.${kind === 'audio' ? 'm4a' : 'mp4'}`;
+  const video = kind === 'video' ? meta.videos.find((v) => v.itag === videoItag) : undefined;
+  if (kind === 'video' && !video) throw new Error('Alege o calitate video');
+  const totalBytes = meta.audio.size + (video?.size ?? 0);
+  const t0 = performance.now();
+  try {
+    await downloadFormat(meta, meta.audio.itag, tmpA, (n) => onProgress({ phase: 'Descarc audio', fraction: n / totalBytes }), signal);
+    if (video) await downloadFormat(meta, video.itag, tmpV, (n) => onProgress({ phase: 'Descarc video', fraction: (meta.audio!.size + n) / totalBytes }), signal);
+    const secs = (performance.now() - t0) / 1000;
+    log(`descărcat ${(totalBytes / 1e6).toFixed(1)} MB în ${secs.toFixed(1)} s (${(totalBytes / 1e6 / secs).toFixed(1)} MB/s)`);
+    signal.throwIfAborted();
+    await remux(final, tmpA, video ? tmpV : null, (f) => onProgress({ phase: 'Asamblez fișierul', fraction: f }), meta.duration);
+  } catch (e) {
+    await removeFile(final);
+    throw e;
+  } finally {
+    await removeFile(tmpA);
+    await removeFile(tmpV);
+  }
+  const file = await getFile(final);
+  const item: Item = {
+    id, videoId: meta.videoId, kind, title: meta.title, author: meta.author, duration: meta.duration,
+    size: file.size, file: final, mime: kind === 'audio' ? 'audio/mp4' : 'video/mp4',
+    quality: video?.label ?? `${Math.round((meta.audio.bitrate ?? 0) / 1000)} kbps`,
+    thumb: await fetchThumb(meta.thumbUrl), createdAt: Date.now(),
+  };
+  await putItem(item);
+  log(`salvat în bibliotecă: ${item.title} [${kind}, ${(item.size / 1e6).toFixed(1)} MB]`);
+  return item;
+}
