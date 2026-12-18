@@ -499,15 +499,17 @@ async function renderSettings() {
     </div>
     <div class="card">
       <b>Partajare din aplicația YouTube</b>
-      <small>Creează o scurtătură în aplicația Scurtături (Shortcuts), o singură dată:</small>
+      <small>O singură dată, în aplicația <b>Scurtături</b> (Shortcuts). Pașii detaliați sunt în ghidul INSTALARE_IOS.md.</small>
       <ol class="steps">
-        <li>Scurtături → <b>+</b> → în detalii (ⓘ) activează <b>„Afișează în foaia de partajare”</b>, tipul <b>URL-uri</b>.</li>
-        <li>Adaugă acțiunea <b>„Codifică URL”</b> (URL Encode) pentru <i>Intrarea scurtăturii</i>.</li>
-        <li>Adaugă acțiunea <b>„Deschide URL-urile”</b> cu textul: <code>offlinetube://add?url=</code> urmat de variabila <i>Text codificat</i>.</li>
-        <li>Numește scurtătura <b>„Offline Tube”</b>.</li>
+        <li><b>+</b> (sus dreapta) → scurtătură nouă.</li>
+        <li>Atinge numele de sus → <b>Redenumește</b> → „Offline Tube”.</li>
+        <li>Atinge din nou numele → <b>Detalii</b> (ⓘ) → activează <b>Afișează în foaia de partajare</b> (Show in Share Sheet) → <b>Gata</b>.</li>
+        <li>În „Caută acțiuni” (jos) scrie <b>URL</b> și alege <b>Deschide URL-urile</b> (Open URLs).</li>
+        <li>Atinge câmpul albastru <b>URL</b> și scrie <code>offlinetube://add?url=</code>, apoi, lipit, alege variabila <b>Intrarea scurtăturii</b> (Shortcut Input) din bara de deasupra tastaturii.</li>
+        <li><b>Gata</b>.</li>
       </ol>
-      <small>Apoi, în YouTube: Distribuie → Offline Tube. Aplicația se deschide cu clipul pregătit.</small>
-      ${isNative ? '<button id="set-test-link">Testează legătura</button>' : ''}
+      <small>Folosire: YouTube → <b>Distribuie</b> → <b>Mai multe</b> (dacă nu apare direct) → derulează în jos → <b>Offline Tube</b>. Prima dată, iOS întreabă dacă permiți deschiderea aplicației → Permite.</small>
+      ${isNative ? '<button id="set-test-link">Testează legătura (fără scurtătură)</button>' : ''}
     </div>
     <div class="card">
       <b>Mediu</b>
@@ -602,13 +604,18 @@ function toast(msg: string) {
 }
 
 // ---------- incoming links (Share → Shortcut → offlinetube://add?url=…) ----------
-function handleIncoming(url: string) {
+function linkFromIncoming(url: string): string {
+  // The Shortcut may pass the YouTube link encoded or raw: offlinetube://add?url=https://youtu.be/ID?si=x&list=y
+  // Take everything after "url=" (not just up to the next "&") so raw links keep all their parameters.
   let link = url;
-  try {
-    const u = new URL(url);
-    if (u.protocol === 'offlinetube:') link = u.searchParams.get('url') || u.searchParams.get('u') || decodeURIComponent(u.pathname.replace(/^\/+/, ''));
-  } catch { /* plain text */ }
-  const found = link.match(/https?:\/\/\S+/)?.[0] ?? link;
+  const i = url.indexOf('url=');
+  if (i >= 0) link = url.slice(i + 4);
+  if (/^https?%3A/i.test(link)) { try { link = decodeURIComponent(link); } catch { /* keep as is */ } }
+  return link.match(/https?:\/\/\S+/)?.[0] ?? link;
+}
+
+function handleIncoming(url: string) {
+  const found = linkFromIncoming(url);
   log(`link primit: ${found}`);
   showTab('search');
   ($('#s-q') as HTMLInputElement).value = found;

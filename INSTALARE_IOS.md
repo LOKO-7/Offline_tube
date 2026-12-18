@@ -82,11 +82,27 @@ Sursă: https://docs.sidestore.io/docs/installation/prerequisites și https://do
 
 ## Partajare din aplicația YouTube (scurtătură, o singură dată)
 
-1. Aplicația **Scurtături** (Shortcuts) → **+**.
-2. ⓘ (detalii) → activează **„Afișează în foaia de partajare”** și alege tipul **URL-uri**.
-3. Adaugă acțiunea **„Codifică URL”** (URL Encode) pentru *Intrarea scurtăturii*.
-4. Adaugă acțiunea **„Deschide URL-urile”** cu textul `offlinetube://add?url=`, urmat de variabila *Text codificat*.
-5. Numește scurtătura **„Offline Tube”**.
+Necesită build-ul din 18.12.2026 sau mai nou. Nu mai e nevoie de acțiunea „Codifică URL”. Numele în engleză sunt în paranteză, dacă telefonul e pe engleză.
 
-În YouTube: **Distribuie → Offline Tube**. Aplicația se deschide în tab-ul Caută, cu clipul (sau playlistul) pregătit.
-Legătura o poți testa din Setări → „Testează legătura”.
+**A. Creezi scurtătura**
+1. Deschizi aplicația **Scurtături** (Shortcuts). Jos, tab-ul **Scurtături** (Shortcuts), apoi **+** sus în dreapta.
+2. Se deschide editorul unei scurtături noi. **Sus, în mijloc**, atingi numele („Scurtătură nouă” / „New Shortcut”) sau săgeata ⌄ de lângă el:
+   - **Redenumește** (Rename) → scrii `Offline Tube` → Gata.
+3. Atingi din nou numele de sus → **Detalii** (Details), sau iconița ⓘ jos, în versiunile mai vechi:
+   - activezi **Afișează în foaia de partajare** (Show in Share Sheet);
+   - apeși **Gata** (Done).
+4. În editor apare acum, sus, blocul **„Primește _Orice_ intrare de la _Foaia de partajare_”** (Receive _Any_ input from _Share Sheet_). Îl poți lăsa așa.
+5. Jos e bara **Caută acțiuni** (Search for actions). Scrii `URL` și alegi **Deschide URL-urile** (Open URLs). Atenție: nu „URL”, nu „Obține conținutul URL-ului”.
+6. În acțiunea adăugată atingi câmpul albastru **URL**:
+   - scrii exact `offlinetube://add?url=`;
+   - imediat după, fără spațiu, atingi în bara de deasupra tastaturii variabila **Intrarea scurtăturii** (Shortcut Input). Apare ca o „pastilă” colorată lipită de text.
+7. Apeși **Gata** (Done) sus în dreapta.
+
+**B. O folosești**
+1. În YouTube, la un clip sau playlist: **Distribuie** (Share).
+2. Dacă „Offline Tube” nu apare direct, atingi **Mai multe** (More) ca să deschizi foaia de partajare a iOS. Derulezi în jos, în lista de acțiuni, la **Offline Tube**.
+3. Prima dată iOS întreabă dacă permiți deschiderea aplicației: **Permite**.
+4. Offline Tube se deschide în tab-ul **Caută**, cu clipul sau playlistul pregătit.
+
+**Test fără scurtătură:** Setări → „Testează legătura” verifică dacă aplicația primește corect linkurile.
+**Dacă nu merge:** în Scurtături, ține apăsat pe scurtătură → Editează și verifică că textul din „Deschide URL-urile” e exact `offlinetube://add?url=` urmat de pastila „Intrarea scurtăturii”.
