@@ -73,12 +73,13 @@ $('#app').innerHTML = `
           <button id="full-shuffle" aria-label="Amestecă">${ic('shuffle')}</button>
           <button id="full-speed" class="speed" aria-label="Viteză">1×</button>
           <button id="full-queue" aria-label="Urmează">${ic('list')}</button>
+          <button id="full-pip" aria-label="Imagine în imagine" hidden>${ic('pip')}</button>
           <button id="full-repeat" aria-label="Repetă">${ic('repeat')}</button>
         </div>
       </div>
     </div>
     <div class="lov" id="lov" hidden>
-      <div class="ltop"><button class="lbtn" id="l-close" aria-label="Închide">${ic('chevdown')}</button><div class="meta"><b id="l-title"></b><small id="l-author"></small></div><button class="speed" id="l-speed">1×</button><button class="lbtn" id="l-more" aria-label="Opțiuni">${ic('dots', 's')}</button></div>
+      <div class="ltop"><button class="lbtn" id="l-close" aria-label="Închide">${ic('chevdown')}</button><div class="meta"><b id="l-title"></b><small id="l-author"></small></div><button class="speed" id="l-speed">1×</button><button class="lbtn" id="l-pip" aria-label="Imagine în imagine">${ic('pip', 's')}</button><button class="lbtn" id="l-more" aria-label="Opțiuni">${ic('dots', 's')}</button></div>
       <div class="lmid"><button id="l-prev" aria-label="Anterior">${ic('prev', 'xl')}</button><button class="play" id="l-toggle" aria-label="Play sau pauză"></button><button id="l-next" aria-label="Următorul">${ic('next', 'xl')}</button></div>
       <div class="lbot"><span id="l-pos">0:00</span><input class="seek" id="l-seek" type="range" min="0" max="1000" value="0" aria-label="Poziție"><span id="l-len">0:00</span></div>
     </div>
@@ -212,12 +213,13 @@ function renderLibrary() {
       <div class="navrow"><button class="back" id="pl-back">${ic('left')}Bibliotecă</button><button class="btn-ico" id="pl-more" aria-label="Opțiuni">${ic('dots', 's')}</button></div>
       <h1>${esc(pl.name)}</h1>
       <div class="sub">${list.length} elemente · ${mb(totalSize(list))}${pl.source ? ' · din YouTube' : ''}</div>
-      <div class="btns"><button class="btn pri" id="pl-play">${ic('play', 's')}Redă</button><button class="btn" id="pl-shuffle">${ic('shuffle', 's')}Amestecat</button></div>
+      <div class="btns"><button class="btn pri" id="pl-play">${ic('play', 's')}Redă</button><button class="btn" id="pl-shuffle">${ic('shuffle', 's')}Amestecat</button><button class="btn" id="pl-reorder">${ic('sort', 's')}Ordine</button></div>
       <div class="searchbar"><span>${ic('search', 's')}</span><input id="lib-q" type="search" placeholder="Caută în playlist" value="${esc(libQuery)}" autocomplete="off"></div>
       <ul class="list" id="lib-list"></ul>`;
     $('#pl-back').onclick = () => { openPlaylist = null; libQuery = ''; renderLibrary(); };
     $('#pl-play').onclick = () => { const l = visibleItems(); if (l.length) { player.setShuffle(false); void player.playQueue(l, 0); } };
     $('#pl-shuffle').onclick = () => { const l = visibleItems(); if (l.length) { player.setShuffle(true); void player.playQueue(l, Math.floor(Math.random() * l.length)); } };
+    $('#pl-reorder').onclick = () => { reorderMode = true; libQuery = ''; renderLibrary(); };
     $('#pl-more').onclick = () => sheet({ title: pl.name, items: [
       { icon: 'sort', label: 'Reordonează', run: () => { reorderMode = true; libQuery = ''; renderLibrary(); } },
       { icon: 'edit', label: 'Redenumește', run: async () => { const n = prompt('Nume nou', pl.name)?.trim(); if (n) { pl.name = n; await putPlaylist(pl); await refresh(); } } },
@@ -1007,6 +1009,8 @@ function renderPlayer() {
   full.classList.toggle('video', isVideo);
   full.classList.toggle('land', isVideo && landscape.matches);
   $('#vwrap').hidden = !isVideo;
+  $('#full-pip').hidden = !isVideo || !pipSupported();
+  $('#l-pip').hidden = !pipSupported();
   $('#full-cover').hidden = isVideo;
   $('#lov').hidden = !(isVideo && landscape.matches) || !overlayVisible;
   const sp = speedLabel(player.speed);
@@ -1064,6 +1068,25 @@ $('#full-repeat').onclick = () => {
 for (const id of ['#full-more', '#l-more']) $(id).onclick = () => { if (player.current) itemMenu(player.current.id); };
 for (const id of ['#full-speed', '#l-speed']) $(id).onclick = () => speedSheet();
 $('#full-queue').onclick = () => upNextSheet();
+for (const id of ['#full-pip', '#l-pip']) $(id).onclick = () => void togglePip();
+
+// Picture in Picture (the native iOS video controls that had this button are replaced by our own).
+function pipSupported(): boolean {
+  const v = $('#video') as any;
+  return !!(document.pictureInPictureEnabled || v.webkitSupportsPresentationMode?.('picture-in-picture'));
+}
+async function togglePip() {
+  const v = $('#video') as any;
+  try {
+    if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+    if (v.webkitSupportsPresentationMode?.('picture-in-picture')) {
+      v.webkitSetPresentationMode(v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+    } else if (v.requestPictureInPicture) {
+      await v.requestPictureInPicture();
+    } else { toast('PiP nu e disponibil aici', 'warn'); return; }
+    log('PiP pornit');
+  } catch (e) { log(`PiP eșuat: ${(e as Error).message}`); toast('PiP nu a putut porni', 'warn'); }
+}
 for (const id of ['#full-seek', '#l-seek']) {
   const sk = $(id) as HTMLInputElement;
   sk.oninput = () => { seeking = true; sk.style.setProperty('--p', `${Number(sk.value) / 10}%`); pokeOverlay(); };

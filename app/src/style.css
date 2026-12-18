@@ -334,3 +334,4 @@ input.seek::-moz-range-progress { height: 6px; border-radius: 3px; background: r
 .lmid .play { width: 70px; height: 70px; border-radius: 35px; background: rgba(255, 255, 255, .92); color: #000; }
 .lbot { display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, .85); font-variant-numeric: tabular-nums; }
 .lbot .seek { flex: 1; margin: 0; }
+.btns .btn { padding: 0 8px; font-size: 15px; gap: 6px; }
