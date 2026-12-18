@@ -15,6 +15,13 @@ Documentul pornește de la `Proiect_iPhone_Media_PWA.txt` și îl actualizează 
 - **Rețea:** cereri directe de pe telefon, prin plugin-ul Swift propriu `RawHttp`, fără releu.
 - **Descărcare:** clientul VISIONOS, cu verificarea limitei de 1–2 MB (test la 3,5 MB în fișier), tokenuri PO prin BotGuard (bgutils-js), sesiune nouă la fiecare pornire și reîncercare cu alte variante.
 - **Confirmat de utilizator:** 3 descărcări pe iPhone, inclusiv una de peste 1 GB.
+- **Redare confirmată pe iPhone:**
+  - audio și video continuă cu ecranul blocat (video-ul e reluat automat după pauza pusă de iOS);
+  - trecerea automată la piesa următoare funcționează;
+  - pe Lock Screen apar butoanele de piesa anterioară și următoare;
+  - cardul de pe Lock Screen deschide aplicația corectă;
+  - video-ul se deschide cu imagine.
+- **Cloudflare:** releul și versiunea web au fost șterse (18.12.2026).
 
 **Probleme rezolvate pe drum:**
 1. Releul Cloudflare: IP-uri blocate de YouTube și IP de ieșire variabil (403). Soluția: varianta nativă.
