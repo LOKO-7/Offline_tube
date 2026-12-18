@@ -262,12 +262,12 @@ function renderReorder(t: HTMLElement, pl: Playlist) {
     <div class="sub">${list.length} elemente · ${mb(totalSize(list))} · <span class="acc">Mod reordonare</span></div>
     <ul class="list reorder" id="ro-list">${list.map((it) => `
       <li class="row" data-id="${esc(it.id)}">
-        <span class="grip" aria-label="Mută">${ic('sort')}</span>
+        <button class="grip" aria-label="Mută „${esc(it.title)}”">${ic('sort')}</button>
         <div class="art" ${bg(thumbOf(it))}>${thumbOf(it) ? '' : ic(it.kind === 'audio' ? 'music' : 'film')}</div>
         <div class="meta"><b>${esc(it.title)}</b><small>${pill(it)}${dur(it.duration)}</small></div>
         <button class="rm" aria-label="Scoate din playlist">${ic('x', 's')}</button>
       </li>`).join('')}</ul>
-    <p class="hint">Ține apăsat pe ≡ și trage pentru a muta · ✕ scoate din playlist</p>`;
+    <p class="hint">Trage de ≡ pentru a muta sau atinge ≡ pentru opțiuni · ✕ scoate din playlist</p>`;
   const done = () => { reorderMode = false; renderLibrary(); };
   $('#ro-done').onclick = done;
   $('#ro-back').onclick = () => { reorderMode = false; openPlaylist = null; renderLibrary(); };
@@ -278,8 +278,35 @@ function renderReorder(t: HTMLElement, pl: Playlist) {
     await putPlaylist(pl);
     await refresh();
   });
+  // Non-drag alternative (VoiceOver, or a simple tap on ≡): a sheet with move actions.
+  const moveTo = async (id: string, to: number) => {
+    const ids = [...pl.itemIds];
+    const from = ids.indexOf(id);
+    to = Math.max(0, Math.min(ids.length - 1, to));
+    if (from < 0 || from === to) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, id);
+    pl.itemIds = ids;
+    await putPlaylist(pl);
+    await refresh();
+  };
+  let dragged = false;
+  ul.querySelectorAll<HTMLElement>('.grip').forEach((grip) => grip.addEventListener('click', () => {
+    if (dragged) { dragged = false; return; }
+    const id = grip.closest<HTMLElement>('li')!.dataset.id!;
+    const i = pl.itemIds.indexOf(id);
+    const last = pl.itemIds.length - 1;
+    const it = items.find((x) => x.id === id);
+    const acts: SheetItem[] = [];
+    if (i > 0) acts.push({ icon: 'chevup', label: 'Mută mai sus', run: () => moveTo(id, i - 1) });
+    if (i < last) acts.push({ icon: 'chevdown', label: 'Mută mai jos', run: () => moveTo(id, i + 1) });
+    if (i > 1) acts.push({ icon: 'totop', label: 'Mută primul', run: () => moveTo(id, 0) });
+    if (i < last - 1) acts.push({ icon: 'tobottom', label: 'Mută ultimul', run: () => moveTo(id, last) });
+    if (acts.length) sheet({ title: it ? `${it.title} · poziția ${i + 1} din ${last + 1}` : undefined, items: acts });
+  }));
   ul.querySelectorAll<HTMLElement>('.grip').forEach((grip) => grip.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    dragged = false;
     const li = grip.closest<HTMLElement>('li')!;
     const rows = [...ul.children] as HTMLElement[];
     const from = rows.indexOf(li);
@@ -287,9 +314,10 @@ function renderReorder(t: HTMLElement, pl: Playlist) {
     const startY = e.clientY;
     let to = from;
     li.classList.add('dragging');
-    grip.setPointerCapture(e.pointerId);
+    try { grip.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     const move = (ev: PointerEvent) => {
       const dy = ev.clientY - startY;
+      if (Math.abs(dy) > 6) dragged = true;
       li.style.transform = `translateY(${dy}px) scale(1.02)`;
       to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
       rows.forEach((r, i) => {
@@ -300,6 +328,8 @@ function renderReorder(t: HTMLElement, pl: Playlist) {
     };
     const up = async () => {
       grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
       rows.forEach((r) => { r.style.transform = ''; });
       li.classList.remove('dragging');
       if (to === from) return;
@@ -737,7 +767,7 @@ async function renderStorage() {
     <div class="stack"><i style="width:${pct(totalSize(audio))};background:var(--accent)"></i><i style="width:${pct(totalSize(video))};background:var(--video)"></i></div>
     <div class="legend"><span><i style="background:var(--accent)"></i>Audio ${mb(totalSize(audio))}</span><span><i style="background:var(--video)"></i>Video ${mb(totalSize(video))}</span><span><i style="background:var(--surface3)"></i>${limit ? 'Rămas din limită' : 'Liber'} ${mb(free)}</span></div>
     <div class="tiles">
-      <div class="tile"><div class="ic" style="background:rgba(255,55,95,.16);color:var(--accent)">${ic('music', 's')}</div><b>${audio.length}</b><small>piese audio</small></div>
+      <div class="tile"><div class="ic" style="background:var(--accent-soft);color:var(--ink)">${ic('music', 's')}</div><b>${audio.length}</b><small>piese audio</small></div>
       <div class="tile"><div class="ic" style="background:rgba(124,108,255,.18);color:var(--video-text)">${ic('film', 's')}</div><b>${video.length}</b><small>video</small></div>
     </div>
     ${bySize.length ? `<div class="section-t">Cele mai mari</div>` : `<div class="empty">${ic('disk')}Nimic descărcat încă.</div>`}
@@ -1182,6 +1212,41 @@ $('#full').addEventListener('touchend', (e) => {
   const dy = e.changedTouches[0].clientY - touchY;
   if (dy > 90 && !landscape.matches && !(e.target as HTMLElement).closest('input, video, .vwrap')) closeFull();
 }, { passive: true });
+
+// ---------- accessibility: mirror the visual `.on` state for VoiceOver ----------
+const PRESSABLE = '.seg button, .themeseg button, .sw, .speeds button, .opt, #s-audio, #s-video, #full-shuffle, #full-repeat';
+function syncA11y() {
+  const set = (el: Element, attr: string, v: string) => { if (el.getAttribute(attr) !== v) el.setAttribute(attr, v); };
+  document.querySelectorAll('nav.tabbar button').forEach((b) => {
+    if (b.classList.contains('on')) set(b, 'aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  document.querySelectorAll(PRESSABLE).forEach((b) => set(b, 'aria-pressed', String(b.classList.contains('on'))));
+  // option lists in sheets (sort order, speed scope): only when the list shows a current choice
+  document.querySelectorAll('#sheet-body').forEach((body) => {
+    const opts = body.querySelectorAll('.sitem');
+    if (![...opts].some((o) => o.classList.contains('on'))) return;
+    opts.forEach((o) => set(o, 'aria-pressed', String(o.classList.contains('on'))));
+  });
+  document.querySelectorAll('.srow').forEach((r) => {
+    const tg = r.querySelector('.toggle');
+    if (!tg) return;
+    set(r, 'role', 'switch');
+    set(r, 'aria-checked', String(tg.classList.contains('on')));
+  });
+  document.querySelectorAll('li.row').forEach((li) => {
+    const ck = li.querySelector(':scope > .check');
+    if (!ck) return;
+    set(li, 'role', 'checkbox');
+    set(li, 'aria-checked', String(ck.classList.contains('on')));
+  });
+}
+let a11yQueued = false;
+new MutationObserver(() => {
+  if (a11yQueued) return;
+  a11yQueued = true;
+  queueMicrotask(() => { a11yQueued = false; syncA11y(); });
+}).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+syncA11y();
 
 // ---------- lifecycle logging (helps diagnose iOS background behaviour) ----------
 document.addEventListener('visibilitychange', () => log(`visibility: ${document.visibilityState}`));
