@@ -9,6 +9,20 @@ Documentul pornește de la `Proiect_iPhone_Media_PWA.txt` și îl actualizează 
 
 ---
 
+## STADIU ACTUAL (18.12.2026) — aplicația nativă descarcă pe iPhone ✅
+
+- **Aplicația:** Capacitor (iOS), compilată gratuit pe GitHub Actions, instalată prin **AltStore Classic**, alături de Nuvio.
+- **Rețea:** cereri directe de pe telefon, prin plugin-ul Swift propriu `RawHttp`, fără releu.
+- **Descărcare:** clientul VISIONOS, cu verificarea limitei de 1–2 MB (test la 3,5 MB în fișier), tokenuri PO prin BotGuard (bgutils-js), sesiune nouă la fiecare pornire și reîncercare cu alte variante.
+- **Confirmat de utilizator:** 3 descărcări pe iPhone, inclusiv una de peste 1 GB.
+
+**Probleme rezolvate pe drum:**
+1. Releul Cloudflare: IP-uri blocate de YouTube și IP de ieșire variabil (403). Soluția: varianta nativă.
+2. CapacitorHttp strica răspunsul de sesiune → fără visitorData → „not a bot”. Soluția: plugin-ul `RawHttp`.
+3. Limita de 1–2 MB fără token PO (testul de 1 KB era înșelător). Soluția: test la 3,5 MB, tokenuri PO, sesiuni noi.
+
+**Rezervă dacă VISIONOS e restricționat pe viitor:** descărcare prin protocolul SABR (biblioteca `googlevideo`, clasa `SabrStream`), cu client web și token PO legat de clip.
+
 ## 0a. REZULTATE TESTE PE PC (17.12.2026)
 
 - Drumul 1 este **tehnic confirmat pe PC**, cu un releu local: căutare, descărcare audio/video și asamblare MP4 direct în browser.
