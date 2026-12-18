@@ -12,6 +12,9 @@ export class Player {
   index = -1;
   shuffle = false;
   repeat: Repeat = 'off';
+  /** True when the user (app button or Lock Screen) paused; prevents automatic resume in background. */
+  private userPaused = false;
+  private reportedUnsupported = new Set<string>();
   private srcUrl: string | null = null;
   private artUrl: string | null = null;
   onChange: () => void = () => {};
@@ -22,8 +25,30 @@ export class Player {
     for (const el of [audio, video]) {
       el.preload = 'auto';
       el.addEventListener('ended', () => { log(`ended: ${this.current?.title}`); void this.next(true); });
-      el.addEventListener('play', () => { log(`play: ${this.current?.title}`); this.onChange(); });
-      el.addEventListener('pause', () => { log(`pause (hidden=${document.hidden})`); this.onChange(); });
+      el.addEventListener('play', () => {
+        log(`play: ${this.current?.title}`);
+        this.userPaused = false;
+        // iOS may rebuild the Lock Screen controls when playback (re)starts; re-apply our handlers so it
+        // shows previous/next track instead of ±10 s.
+        this.setupMediaSession();
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+        this.onChange();
+      });
+      el.addEventListener('pause', () => {
+        log(`pause (hidden=${document.hidden}${this.userPaused ? ', de utilizator' : ''})`);
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+        // iOS pauses <video> when the screen locks / app goes to background, but allows it to continue
+        // afterwards (Lock Screen "play" works). So resume automatically unless the user paused.
+        if (document.hidden && !this.userPaused && !el.ended && el === this.el) {
+          setTimeout(() => {
+            if (el.paused && !this.userPaused) {
+              log('reluare automată în fundal');
+              el.play().catch((e) => log(`reluare refuzată: ${e.message}`));
+            }
+          }, 300);
+        }
+        this.onChange();
+      });
       el.addEventListener('error', () => log(`media error ${el.error?.code}: ${el.error?.message}`));
       el.addEventListener('stalled', () => log('stalled'));
       el.addEventListener('timeupdate', () => this.updatePosition());
@@ -64,7 +89,8 @@ export class Player {
 
   toggle(): void {
     const el = this.el;
-    if (el.paused) el.play().catch((e) => log(`play() refuzat: ${e.message}`)); else el.pause();
+    if (el.paused) el.play().catch((e) => log(`play() refuzat: ${e.message}`));
+    else { this.userPaused = true; el.pause(); }
   }
 
   async next(auto = false): Promise<void> {
@@ -127,15 +153,19 @@ export class Player {
   private setupMediaSession(): void {
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
-    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => { try { ms.setActionHandler(a, h); } catch { /* unsupported */ } };
-    // iOS shows ±10 s skip buttons unless the seek handlers are explicitly cleared;
-    // clearing them makes it show previous/next track instead.
-    set('seekbackward', null);
-    set('seekforward', null);
-    set('play', () => { log('lockscreen: play'); this.el.play().catch(() => {}); });
-    set('pause', () => { log('lockscreen: pause'); this.el.pause(); });
+    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
+      try { ms.setActionHandler(a, h); } catch {
+        if (!this.reportedUnsupported.has(a)) { this.reportedUnsupported.add(a); log(`Media Session: acțiunea „${a}” nu e suportată`); }
+      }
+    };
+    set('play', () => { log('lockscreen: play'); this.userPaused = false; this.el.play().catch(() => {}); });
+    set('pause', () => { log('lockscreen: pause'); this.userPaused = true; this.el.pause(); });
     set('nexttrack', () => { log('lockscreen: next'); void this.next(); });
     set('previoustrack', () => { log('lockscreen: prev'); void this.prev(); });
     set('seekto', (d) => { if (d.seekTime != null) this.seek(d.seekTime); });
+    // iOS shows ±10 s skip buttons unless the seek handlers are explicitly cleared; cleared last so
+    // previous/next track win.
+    set('seekbackward', null);
+    set('seekforward', null);
   }
 }
