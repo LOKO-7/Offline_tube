@@ -4,10 +4,11 @@ export type Settings = {
   defaultQuality: number;   // 0 = audio only, otherwise max video height (360/480/720/1080)
   storageLimitGB: number;   // 0 = no limit
   sort: Sort;
+  wifiOnly: boolean;        // download only on Wi-Fi
 };
 
 const KEY = 'oft.settings';
-const DEFAULTS: Settings = { defaultQuality: 0, storageLimitGB: 0, sort: 'date' };
+const DEFAULTS: Settings = { defaultQuality: 0, storageLimitGB: 0, sort: 'date', wifiOnly: false };
 
 export function getSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...DEFAULTS }; }

@@ -116,6 +116,21 @@ export class Player {
 
   seek(t: number): void { this.el.currentTime = t; }
 
+  /** "Play next": insert right after the current item (or play it now if nothing is loaded). */
+  async playNext(item: Item): Promise<void> {
+    if (!this.current) { await this.playQueue([item], 0); return; }
+    const existing = this.queue.findIndex((q) => q.id === item.id);
+    if (existing === this.index) return;
+    if (existing >= 0) { this.queue.splice(existing, 1); if (existing < this.index) this.index--; }
+    this.queue.splice(this.index + 1, 0, item);
+    this.onChange();
+  }
+
+  /** Items after the current one, in play order (ignores shuffle). */
+  upcoming(): Item[] { return this.queue.slice(this.index + 1); }
+
+  async jumpTo(index: number): Promise<void> { await this.load(index, true); }
+
   /** Called when an item is deleted from the library. */
   forget(id: string): void {
     const i = this.queue.findIndex((q) => q.id === id);

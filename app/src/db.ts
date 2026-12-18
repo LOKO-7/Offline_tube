@@ -39,6 +39,11 @@ export type Job = {
   error?: string;
   playlistId?: string;   // add to this local playlist when done
   createdAt: number;
+  // runtime only (shown in the UI while running)
+  doneBytes?: number;
+  totalBytes?: number;
+  speed?: number;        // bytes per second
+  size?: number;         // final file size when done
 };
 
 type StoreName = 'items' | 'playlists' | 'jobs';

@@ -6,7 +6,13 @@ import { getSettings } from './settings';
 import { cleanupParts, downloadToLibrary, getMeta, pickVideoItag } from './yt';
 import { log } from './log';
 
+import { Network } from '@capacitor/network';
+
 type Listener = () => void;
+
+async function onCellular(): Promise<boolean> {
+  try { return (await Network.getStatus()).connectionType === 'cellular'; } catch { return false; }
+}
 
 class DownloadQueue {
   jobs: Job[] = [];
@@ -28,8 +34,16 @@ class DownloadQueue {
       if (j.status === 'running') { j.status = 'pending'; j.phase = 'Reluare după întrerupere'; await putJob(j); }
     }
     this.emit();
+    // Continue when the phone switches back to Wi-Fi (setting "Download only on Wi-Fi").
+    Network.addListener('networkStatusChange', (s) => {
+      log(`rețea: ${s.connectionType}${s.connected ? '' : ' (deconectat)'}`);
+      void this.pump();
+    }).catch(() => {});
     void this.pump();
   }
+
+  /** Re-check the queue (e.g. after the Wi-Fi setting changed). */
+  kick(): void { void this.pump(); }
 
   /** Add jobs; skips ones already queued or already in the library. Returns how many were added. */
   async add(entries: { videoId: string; title: string; author?: string; kind: Kind; quality: number; playlistId?: string }[]): Promise<number> {
@@ -91,10 +105,20 @@ class DownloadQueue {
     for (const j of this.jobs.filter((x) => x.status === 'error')) await this.retry(j.id);
   }
 
+  /** "Download only on Wi-Fi": true while the phone is on mobile data. */
+  waitingForWifi = false;
+
   private async pump(): Promise<void> {
     if (this.running) return;
     const job = this.jobs.find((j) => j.status === 'pending');
     if (!job) return;
+    if (getSettings().wifiOnly && await onCellular()) {
+      if (!this.waitingForWifi) log('coadă: aștept Wi-Fi (setarea „Doar pe Wi-Fi”)');
+      this.waitingForWifi = true;
+      this.emit();
+      return; // resumed by the network listener (see init) or when the setting changes
+    }
+    this.waitingForWifi = false;
     this.running = job.id;
     this.abort = new AbortController();
     job.status = 'running'; job.error = undefined;
@@ -134,11 +158,26 @@ class DownloadQueue {
       if (used + need > limit) throw new Error(`Limita de spațiu (${getSettings().storageLimitGB} GB) ar fi depășită`);
     }
 
+    // Speed: bytes downloaded over a sliding ~3 s window.
+    job.totalBytes = (meta.audio?.size ?? 0) + (meta.videos.find((v) => v.itag === itag)?.size ?? 0);
+    const samples: { t: number; b: number }[] = [];
     const item = await downloadToLibrary(meta, job.kind, itag, (p) => {
       job.phase = p.phase; job.progress = p.fraction;
+      if (p.phase.startsWith('Descarc')) {
+        const now = performance.now();
+        job.doneBytes = Math.round(p.fraction * (job.totalBytes ?? 0));
+        samples.push({ t: now, b: job.doneBytes });
+        while (samples.length > 2 && now - samples[0].t > 3000) samples.shift();
+        const first = samples[0];
+        job.speed = now > first.t ? ((job.doneBytes - first.b) / (now - first.t)) * 1000 : 0;
+      } else {
+        job.speed = undefined;
+      }
       this.emit();
       if (Date.now() - this.lastSave > 3000) { this.lastSave = Date.now(); void putJob(job); }
     }, signal);
+    job.size = item.size;
+    job.speed = undefined;
     if (job.playlistId) await addToPlaylist(job.playlistId, item.id);
     this.onLibraryChange();
   }

@@ -1,7 +1,7 @@
 {
   "name": "ofline-tube",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
+    "@capacitor/network": "^9.0.2",
     "bgutils-js": "^4.0.3",
     "googlevideo": "^5.2.0",
     "mediabunny": "^1.66.8",
