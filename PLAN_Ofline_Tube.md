@@ -1,4 +1,4 @@
-# Ofline_Tube — Studiu și plan (faza de analiză)
+# Offline Tube — Studiu și plan (faza de analiză)
 
 Data: 17 decembrie 2026 · Stare: **analiză, nimic construit încă**
 

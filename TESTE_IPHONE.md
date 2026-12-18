@@ -1,4 +1,4 @@
-# Ofline Tube — publicare și teste pe iPhone
+# Offline Tube — publicare și teste pe iPhone
 
 > **Notă 18.12.2026:** varianta web + releu Cloudflare a fost abandonată, iar releul a fost **șters**. Aplicația folosită acum e cea nativă (vezi `INSTALARE_IOS.md`). Codul releului rămâne în `relay/` doar pentru teste locale pe PC.
 

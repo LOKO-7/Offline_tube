@@ -62,18 +62,18 @@ jobs:
           echo "App bundle: $APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
-          (cd out && zip -qry OflineTube.ipa Payload)
+          (cd out && zip -qry OfflineTube.ipa Payload)
           ls -la out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OflineTube-ipa
-          path: out/OflineTube.ipa
+          name: OfflineTube-ipa
+          path: out/OfflineTube.ipa
 
       - name: Publish as GitHub Release (easy download on the iPhone)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Ofline Tube build ${{ github.run_number }}
-          files: out/OflineTube.ipa
+          name: Offline Tube build ${{ github.run_number }}
+          files: out/OfflineTube.ipa
           make_latest: true

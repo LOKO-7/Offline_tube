@@ -16,8 +16,8 @@ export default defineConfig({
       navigateFallback: 'index.html',
     },
     manifest: {
-      name: 'Ofline Tube',
-      short_name: 'OflineTube',
+      name: 'Offline Tube',
+      short_name: 'OfflineTube',
       description: 'Bibliotecă personală audio/video offline',
       start_url: './',
       scope: './',

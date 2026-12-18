@@ -8,7 +8,7 @@ import {
 import { relayFetch } from './relay';
 import { isNative } from './native-http';
 import { mintPoToken } from './potoken';
-import { openWritable, getFile, removeFile } from './files';
+import { openWritable, getFile, removeFile, listFiles } from './files';
 import { putItem, type Item, type Kind } from './db';
 import { log } from './log';
 
@@ -209,38 +209,61 @@ async function resolveUrls(meta: Meta, itags: number[], signal: AbortSignal): Pr
 
 const CHUNK = 8 * 1024 * 1024; // googlevideo throttles very large single requests; 8 MB ranges are fast.
 
-async function downloadFormat(src: Resolved, fileName: string, onBytes: (n: number) => void, signal: AbortSignal): Promise<number> {
-  const { url, size: total } = src;
-  if (!total) throw new Error('Mărime necunoscută pentru format');
-  const w = await openWritable(fileName);
-  try {
-    for (let start = 0; start < total; start += CHUNK) {
-      const end = Math.min(start + CHUNK, total) - 1;
-      let buf: ArrayBuffer | null = null;
-      for (let attempt = 1; attempt <= 3 && !buf; attempt++) {
-        signal.throwIfAborted();
-        const r = await relayFetch(`${url}&range=${start}-${end}`, { signal });
-        if (r.ok) buf = await r.arrayBuffer();
-        else {
-          log(`chunk ${start}-${end} HTTP ${r.status} (încercarea ${attempt})`);
-          if (attempt === 3) throw new Error(`Descărcare eșuată: HTTP ${r.status}`);
-        }
-      }
-      await w.write({ type: 'write', position: start, data: buf! });
-      onBytes(end + 1);
-    }
-    await w.close();
-  } catch (e) {
-    try { await w.abort(); } catch { /* ignore */ }
-    throw e;
-  }
-  return total;
+async function fileSize(name: string): Promise<number> {
+  try { return (await getFile(name)).size; } catch { return -1; }
 }
 
-/** Remux (no re-encoding) one audio and optionally one video file into a standard MP4 in OPFS. */
-async function remux(out: string, audioFile: string, videoFile: string | null, onProgress: (p: number) => void, duration: number): Promise<void> {
-  const aIn = new Input({ source: new BlobSource(await getFile(audioFile)), formats: ALL_FORMATS });
-  const vIn = videoFile ? new Input({ source: new BlobSource(await getFile(videoFile)), formats: ALL_FORMATS }) : null;
+/**
+ * Download a format as separate part files (`<prefix>.p000`, `.p001`, …), each written and closed on its own.
+ * Finished parts survive the app being closed/killed, so a later attempt continues where it stopped.
+ * Returns the part file names in order.
+ */
+async function downloadFormat(src: Resolved, prefix: string, onBytes: (n: number) => void, signal: AbortSignal): Promise<string[]> {
+  const { url, size: total } = src;
+  if (!total) throw new Error('Mărime necunoscută pentru format');
+  const parts: string[] = [];
+  let resumed = 0;
+  for (let start = 0, i = 0; start < total; start += CHUNK, i++) {
+    const end = Math.min(start + CHUNK, total) - 1;
+    const name = `${prefix}.p${String(i).padStart(3, '0')}`;
+    parts.push(name);
+    if (await fileSize(name) === end - start + 1) { resumed++; onBytes(end + 1); continue; }
+    let buf: ArrayBuffer | null = null;
+    for (let attempt = 1; attempt <= 3 && !buf; attempt++) {
+      signal.throwIfAborted();
+      const r = await relayFetch(`${url}&range=${start}-${end}`, { signal });
+      if (r.ok) buf = await r.arrayBuffer();
+      else {
+        log(`chunk ${start}-${end} HTTP ${r.status} (încercarea ${attempt})`);
+        if (attempt === 3) throw new Error(`Descărcare eșuată: HTTP ${r.status}`);
+      }
+    }
+    if (buf!.byteLength !== end - start + 1) throw new Error(`Bucată incompletă (${buf!.byteLength} B)`);
+    const w = await openWritable(name);
+    await w.write(buf!);
+    await w.close();
+    onBytes(end + 1);
+  }
+  if (resumed) log(`reluare: ${resumed} bucăți erau deja descărcate`);
+  return parts;
+}
+
+/** All part files of a format, as one lazy Blob (no copying). */
+async function partsBlob(parts: string[]): Promise<Blob> {
+  return new Blob(await Promise.all(parts.map((p) => getFile(p))));
+}
+
+/** Delete leftover part files for an item id (after success or cancel). */
+export async function cleanupParts(id: string): Promise<void> {
+  for (const f of await listFiles().catch(() => [])) {
+    if (f.name.startsWith(`${id}.`) && /\.p\d{3}$/.test(f.name)) await removeFile(f.name);
+  }
+}
+
+/** Remux (no re-encoding) one audio and optionally one video source into a standard MP4 in OPFS. */
+async function remux(out: string, audioBlob: Blob, videoBlob: Blob | null, onProgress: (p: number) => void, duration: number): Promise<void> {
+  const aIn = new Input({ source: new BlobSource(audioBlob), formats: ALL_FORMATS });
+  const vIn = videoBlob ? new Input({ source: new BlobSource(videoBlob), formats: ALL_FORMATS }) : null;
   const at = await aIn.getPrimaryAudioTrack();
   const vt = vIn ? await vIn.getPrimaryVideoTrack() : null;
   if (!at) throw new Error('Nu am găsit pista audio');
@@ -279,27 +302,29 @@ export type Progress = { phase: string; fraction: number };
 export async function downloadToLibrary(meta: Meta, kind: Kind, videoItag: number | null, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<Item> {
   if (!meta.audio) throw new Error('Nu există pistă audio AAC pentru acest clip');
   const id = `${meta.videoId}.${kind}`;
-  const tmpA = `${id}.a.tmp`, tmpV = `${id}.v.tmp`;
   const final = `${id}.${kind === 'audio' ? 'm4a' : 'mp4'}`;
   const video = kind === 'video' ? meta.videos.find((v) => v.itag === videoItag) : undefined;
   if (kind === 'video' && !video) throw new Error('Alege o calitate video');
+  // Part names include itag + size, so parts from a different file version are never mixed.
+  const prefA = `${id}.a${meta.audio.itag}-${meta.audio.size}`;
+  const prefV = video ? `${id}.v${video.itag}-${video.size}` : '';
   const totalBytes = meta.audio.size + (video?.size ?? 0);
   const t0 = performance.now();
   try {
     onProgress({ phase: 'Pregătesc linkurile', fraction: 0 });
     const urls = await resolveUrls(meta, video ? [meta.audio.itag, video.itag] : [meta.audio.itag], signal);
-    await downloadFormat(urls.get(meta.audio.itag)!, tmpA, (n) => onProgress({ phase: 'Descarc audio', fraction: n / totalBytes }), signal);
-    if (video) await downloadFormat(urls.get(video.itag)!, tmpV, (n) => onProgress({ phase: 'Descarc video', fraction: (meta.audio!.size + n) / totalBytes }), signal);
+    const partsA = await downloadFormat(urls.get(meta.audio.itag)!, prefA, (n) => onProgress({ phase: 'Descarc audio', fraction: n / totalBytes }), signal);
+    const partsV = video ? await downloadFormat(urls.get(video.itag)!, prefV, (n) => onProgress({ phase: 'Descarc video', fraction: (meta.audio!.size + n) / totalBytes }), signal) : null;
     const secs = (performance.now() - t0) / 1000;
     log(`descărcat ${(totalBytes / 1e6).toFixed(1)} MB în ${secs.toFixed(1)} s (${(totalBytes / 1e6 / secs).toFixed(1)} MB/s)`);
     signal.throwIfAborted();
-    await remux(final, tmpA, video ? tmpV : null, (f) => onProgress({ phase: 'Asamblez fișierul', fraction: f }), meta.duration);
+    await remux(final, await partsBlob(partsA), partsV ? await partsBlob(partsV) : null, (f) => onProgress({ phase: 'Asamblez fișierul', fraction: f }), meta.duration);
+    await cleanupParts(id);
   } catch (e) {
     await removeFile(final);
+    // Parts are kept on errors so the download can resume; on a user cancel they are removed.
+    if ((e as Error).name === 'AbortError') await cleanupParts(id);
     throw e;
-  } finally {
-    await removeFile(tmpA);
-    await removeFile(tmpV);
   }
   const file = await getFile(final);
   const item: Item = {
@@ -311,4 +336,62 @@ export async function downloadToLibrary(meta: Meta, kind: Kind, videoItag: numbe
   await putItem(item);
   log(`salvat în bibliotecă: ${item.title} [${kind}, ${(item.size / 1e6).toFixed(1)} MB]`);
   return item;
+}
+
+// ---------- search & playlists ----------
+
+export type Hit = { videoId: string; title: string; author: string; duration: number; thumbUrl: string };
+
+/** Normalise a search result / playlist entry (classic Video nodes or the newer LockupView). */
+function toHit(v: any): Hit | null {
+  const videoId: string | undefined = v?.video_id ?? v?.id ?? v?.content_id;
+  if (!videoId || !/^[\w-]{11}$/.test(videoId)) return null;
+  if (v?.content_type && v.content_type !== 'VIDEO') return null;
+  const title = v.title?.toString?.() || v.metadata?.title?.text || '';
+  const author = v.author?.name || v.metadata?.metadata?.metadata_rows?.[0]?.metadata_parts?.[0]?.text?.text || '';
+  return { videoId, title, author, duration: Number(v.duration?.seconds ?? 0), thumbUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` };
+}
+
+export type SearchPage = { hits: Hit[]; more: (() => Promise<SearchPage>) | null };
+
+function searchPage(res: any): SearchPage {
+  const hits = ((res.videos ?? res.results ?? []) as any[]).map(toHit).filter((h): h is Hit => !!h);
+  return { hits, more: res.has_continuation ? async () => searchPage(await res.getContinuation()) : null };
+}
+
+export async function searchVideos(query: string): Promise<SearchPage> {
+  const y = await yt();
+  return searchPage(await y.search(query, { type: 'video' }));
+}
+
+export function parsePlaylistId(text: string): string | null {
+  const s = text.trim();
+  try {
+    const list = new URL(s).searchParams.get('list');
+    if (list) return list;
+  } catch { /* not a URL */ }
+  return /^(PL|OL|UU|FL|LL)[\w-]{10,}$/.test(s) ? s : null;
+}
+
+export type YtPlaylist = { id: string; title: string; hits: Hit[] };
+
+/** All videos of a YouTube playlist (follows continuations, up to `max`). */
+export async function getYtPlaylist(id: string, max = 500): Promise<YtPlaylist> {
+  const y = await yt();
+  let p: any = await y.getPlaylist(id);
+  const title: string = p.info?.title ?? 'Playlist';
+  const hits: Hit[] = [];
+  for (;;) {
+    for (const v of p.videos ?? []) { const h = toHit(v); if (h) hits.push(h); }
+    if (!p.has_continuation || hits.length >= max) break;
+    p = await p.getContinuation();
+  }
+  return { id, title, hits: hits.slice(0, max) };
+}
+
+/** Pick the itag for a wanted max height: best H.264 at or below it, else the smallest available. */
+export function pickVideoItag(meta: Meta, maxHeight: number): number | null {
+  if (!meta.videos.length) return null;
+  const ok = meta.videos.filter((v) => v.height <= maxHeight);
+  return (ok.length ? ok[ok.length - 1] : meta.videos[0]).itag;
 }

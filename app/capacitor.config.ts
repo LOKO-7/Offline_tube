@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'ro.personal.oflinetube',
-  appName: 'Ofline Tube',
+  appName: 'Offline Tube',
   webDir: 'dist',
   ios: {
     // Let media keep playing and allow inline <video>.

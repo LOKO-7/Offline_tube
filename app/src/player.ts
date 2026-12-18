@@ -133,7 +133,7 @@ export class Player {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: item.title,
       artist: item.author,
-      album: 'Ofline Tube',
+      album: 'Offline Tube',
       artwork: this.artUrl ? [{ src: this.artUrl, sizes: '512x512', type: item.thumb?.type || 'image/jpeg' }] : [],
     });
   }
