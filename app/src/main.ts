@@ -645,7 +645,11 @@ async function renderSettings() {
     <div class="group">
       ${row('set-import', '#ff9f0a', 'doc', 'Importă fișiere')}
       ${row('set-orphans', '#8e8e93', 'trash', 'Curăță fișiere orfane', String(orphan.length), false)}
-      ${row('set-persist', '#ff9f0a', 'shield', 'Stocare protejată', persisted ? 'Activă' : 'Cere', !persisted)}
+      ${isNative
+        // iOS apps can't get persistent-storage approval (that's a Safari website feature); files stay in the
+        // app's own container until the app is deleted.
+        ? `<div class="srow"><span class="sq" style="background:#ff9f0a">${ic('shield', 's')}</span><span class="lbl">Fișierele rămân în aplicație</span><span class="val">până o ștergi</span></div>`
+        : row('set-persist', '#ff9f0a', 'shield', 'Stocare protejată', persisted ? 'Activă' : 'Cere', !persisted)}
     </div>
     <div class="group-t">Diagnostic</div>
     <div class="group">
@@ -670,7 +674,7 @@ async function renderSettings() {
     for (const f of orphan) await removeFile(f.name);
     log(`șterse ${orphan.length} fișiere orfane`); toast(`Șterse ${orphan.length} fișiere`); void renderSettings();
   };
-  $('#set-persist').onclick = async () => { const ok = await navigator.storage?.persist?.().catch(() => false); log(`persist() → ${ok}`); toast(ok ? 'Stocare protejată activată' : 'iOS nu a aprobat (fișierele rămân oricum în aplicație)', ok ? 'ok' : 'warn'); void renderSettings(); };
+  document.getElementById('set-persist')?.addEventListener('click', async () => { const ok = await navigator.storage?.persist?.().catch(() => false); log(`persist() → ${ok}`); toast(ok ? 'Stocare protejată activată' : 'Browserul nu a aprobat', ok ? 'ok' : 'warn'); void renderSettings(); });
   $('#set-log').onclick = () => { settingsView = 'log'; void renderSettings(); t.scrollTo(0, 0); };
   $('#set-net').onclick = async () => {
     toast('Testez conexiunea…', 'warn');
