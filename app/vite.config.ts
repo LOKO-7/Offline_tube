@@ -6,7 +6,7 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 export default defineConfig({
   base: './',
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.4.0'),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.5.0'),
     __BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? 'local'),
   },
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
