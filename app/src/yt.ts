@@ -7,6 +7,7 @@ import {
 } from 'mediabunny';
 import { relayFetch } from './relay';
 import { isNative } from './native-http';
+import { mintPoToken } from './potoken';
 import { openWritable, getFile, removeFile } from './files';
 import { putItem, type Item, type Kind } from './db';
 import { log } from './log';
@@ -22,7 +23,9 @@ let ytp: Promise<Innertube> | null = null;
 export function yt(fresh = false): Promise<Innertube> {
   if (fresh) ytp = null;
   // fresh = new anonymous session (new visitor id), not taken from the cache.
-  ytp ??= Innertube.create({ fetch: relayFetch, cache: new UniversalCache(true), enable_session_cache: !fresh })
+  // Session caching off: on the iPhone a cached (old) session kept getting restricted formats; a new
+  // anonymous session per app start costs one small request. The player JS stays cached.
+  ytp ??= Innertube.create({ fetch: relayFetch, cache: new UniversalCache(true), enable_session_cache: false })
     .then((y) => {
       // Without a visitor id YouTube answers "Sign in to confirm you're not a bot" (verified 18.12.2026).
       const vd = y.session.context.client.visitorData;
@@ -122,37 +125,79 @@ export async function getMeta(videoId: string): Promise<Meta> {
 type Resolved = { url: string; size: number };
 
 /**
- * Get working download URLs for the given itags. Tests a 1 KB range of each URL first; on 403 it tries
- * the next strategy (other client / fresh session), because YouTube may require extra tokens for some
- * sessions. Every attempt is logged.
+ * A way of obtaining download URLs:
+ * - client: InnerTube client for the player request
+ * - pot: PO token appended to the googlevideo URL (bound to the session's visitor data or the video ID)
+ * - playerToken: also send a video-bound PO token in the player request
+ * - fresh: start a new anonymous session first
  */
-async function resolveUrls(meta: Meta, itags: number[], signal: AbortSignal): Promise<Map<number, Resolved>> {
-  const strategies = [
-    { client: meta.client, fresh: false, reuse: true },
-    ...CLIENTS.filter((c) => c !== meta.client).map((client) => ({ client, fresh: false, reuse: false })),
-    ...CLIENTS.map((client) => ({ client, fresh: true, reuse: false })),
+type Strategy = { client: string; pot: 'none' | 'visitor' | 'video'; playerToken?: boolean; fresh?: boolean };
+const STRATEGY_KEY = 'oft.strategy';
+const strategyId = (s: Strategy) => `${s.client}|${s.pot}|${s.playerToken ? 1 : 0}|${s.fresh ? 1 : 0}`;
+const strategyLabel = (s: Strategy) =>
+  `${s.client}${s.pot !== 'none' ? ` + token PO (${s.pot === 'visitor' ? 'sesiune' : 'clip'})` : ''}${s.playerToken ? ' + token player' : ''}${s.fresh ? ' (sesiune nouă)' : ''}`;
+
+function strategies(meta: Meta): Strategy[] {
+  // MWEB/WEB give only SABR streams (no direct URLs), so they are not in this list (tested 18.12.2026).
+  // A web-minted PO token does not unlock ANDROID_VR, but it is harmless on VISIONOS.
+  const list: Strategy[] = [
+    { client: meta.client, pot: 'none' },
+    { client: 'VISIONOS', pot: 'visitor' },
+    { client: 'VISIONOS', pot: 'video' },
+    { client: 'VISIONOS', pot: 'none', fresh: true },
+    { client: 'VISIONOS', pot: 'visitor', fresh: true },
+    { client: 'ANDROID_VR', pot: 'none' },
   ];
-  for (const s of strategies) {
-    const label = `${s.client}${s.fresh ? ' (sesiune nouă)' : ''}`;
+  // Try the strategy that worked last time first.
+  const last = localStorage.getItem(STRATEGY_KEY);
+  const unique = new Map(list.map((s) => [strategyId(s), s]));
+  const ordered = [...unique.values()];
+  const i = ordered.findIndex((s) => strategyId(s) === last);
+  if (i > 0) ordered.unshift(...ordered.splice(i, 1));
+  return ordered;
+}
+
+/**
+ * Test a 1 KB range a few MB into the file: YouTube's protection lets a session without a valid PO token
+ * fetch only the first ~1–2 MB, so testing the start of the file is not enough.
+ */
+async function probe(url: string, size: number, signal: AbortSignal): Promise<void> {
+  const start = size > 4 * 1024 * 1024 ? 3 * 1024 * 1024 + 512 * 1024 : Math.max(0, size - 1024);
+  const r = await relayFetch(`${url}&range=${start}-${Math.min(size - 1, start + 1023)}`, { signal });
+  if (r.status !== 200 && r.status !== 206) {
+    const snippet = (await r.text().catch(() => '')).slice(0, 120).replace(/\s+/g, ' ');
+    throw new Error(`HTTP ${r.status}${snippet ? ` „${snippet}”` : ''}`);
+  }
+}
+
+/** Get working download URLs for the given itags, trying strategies in order. Every attempt is logged. */
+async function resolveUrls(meta: Meta, itags: number[], signal: AbortSignal): Promise<Map<number, Resolved>> {
+  for (const s of strategies(meta)) {
+    const label = strategyLabel(s);
     try {
       signal.throwIfAborted();
-      const y = s.fresh ? await yt(true) : await yt();
-      const info = s.reuse ? meta.info : await y.getBasicInfo(meta.videoId, { client: s.client as any });
+      const y = await yt(!!s.fresh);
+      const visitor: string = y.session.context.client.visitorData ?? '';
+      const reuse = !s.fresh && s.client === meta.client && !s.playerToken;
+      const info = reuse ? meta.info : await y.getBasicInfo(meta.videoId, {
+        client: s.client as any,
+        ...(s.playerToken ? { po_token: await mintPoToken(meta.videoId) } : {}),
+      });
       if (info.playability_status?.status !== 'OK') throw new Error(`${info.playability_status?.status} ${info.playability_status?.reason ?? ''}`);
+      const pot = s.pot === 'none' ? null : await mintPoToken(s.pot === 'visitor' ? visitor : meta.videoId);
       const fmts: any[] = info.streaming_data?.adaptive_formats ?? [];
       const out = new Map<number, Resolved>();
       for (const itag of itags) {
         const f = fmts.find((x) => x.itag === itag);
-        if (!f) throw new Error(`formatul ${itag} lipsește`);
-        const url: string = await f.decipher(y.session.player);
-        const probe = await relayFetch(`${url}&range=0-1023`, { signal });
-        if (probe.status !== 200 && probe.status !== 206) {
-          const snippet = (await probe.text().catch(() => '')).slice(0, 120).replace(/\s+/g, ' ');
-          throw new Error(`test ${itag}: HTTP ${probe.status}${snippet ? ` „${snippet}”` : ''}`);
-        }
-        out.set(itag, { url, size: Number(f.content_length) });
+        if (!f) throw new Error(`formatul ${itag} lipsește (${fmts.length} formate)`);
+        const u = new URL(await f.decipher(y.session.player));
+        if (pot) u.searchParams.set('pot', pot);
+        const size = Number(f.content_length);
+        try { await probe(u.toString(), size, signal); } catch (e) { throw new Error(`test ${itag}: ${(e as Error).message}`); }
+        out.set(itag, { url: u.toString(), size });
       }
       log(`linkuri valide cu ${label}`);
+      localStorage.setItem(STRATEGY_KEY, strategyId(s));
       return out;
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw e;
