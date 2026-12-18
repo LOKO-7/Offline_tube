@@ -312,11 +312,14 @@ function renderReorder(t: HTMLElement, pl: Playlist) {
     const from = rows.indexOf(li);
     const h = li.getBoundingClientRect().height;
     const startY = e.clientY;
+    const scroller = ul.closest<HTMLElement>('.tab')!;
+    const startScroll = scroller.scrollTop;
+    let y = startY;
     let to = from;
     li.classList.add('dragging');
     try { grip.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-    const move = (ev: PointerEvent) => {
-      const dy = ev.clientY - startY;
+    const layout = () => {
+      const dy = y - startY + scroller.scrollTop - startScroll;
       if (Math.abs(dy) > 6) dragged = true;
       li.style.transform = `translateY(${dy}px) scale(1.02)`;
       to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
@@ -326,7 +329,23 @@ function renderReorder(t: HTMLElement, pl: Playlist) {
         r.style.transform = shift ? `translateY(${shift}px)` : '';
       });
     };
+    // near the top or bottom edge (above the tab bar), keep scrolling the list while held
+    let raf = 0;
+    const edgeScroll = () => {
+      const box = scroller.getBoundingClientRect();
+      const top = box.top + 90, bottom = box.bottom - 130;
+      const v = y < top ? -Math.min(14, (top - y) / 5) : y > bottom ? Math.min(14, (y - bottom) / 5) : 0;
+      if (v) {
+        const before = scroller.scrollTop;
+        scroller.scrollTop += v;
+        if (scroller.scrollTop !== before) layout();
+      }
+      raf = requestAnimationFrame(edgeScroll);
+    };
+    raf = requestAnimationFrame(edgeScroll);
+    const move = (ev: PointerEvent) => { y = ev.clientY; layout(); };
     const up = async () => {
+      cancelAnimationFrame(raf);
       grip.removeEventListener('pointermove', move);
       grip.removeEventListener('pointerup', up);
       grip.removeEventListener('pointercancel', up);
@@ -1238,6 +1257,11 @@ function syncA11y() {
     if (!ck) return;
     set(li, 'role', 'checkbox');
     set(li, 'aria-checked', String(ck.classList.contains('on')));
+  });
+  // tappable rows: expose the title block as the button (the row itself holds other buttons)
+  document.querySelectorAll('li[data-i] > .meta, li[data-v] > .meta, li[data-n] > .meta, li[data-id]:not([role]) > .meta, li[data-h] > .hq').forEach((m) => {
+    if (m.closest('#ro-list')) return;
+    set(m, 'role', 'button');
   });
 }
 let a11yQueued = false;

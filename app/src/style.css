@@ -105,7 +105,7 @@ h1 { font-size: 34px; font-weight: 700; letter-spacing: .3px; margin: 2px 0; lin
 .dl.done { background: rgba(50, 215, 75, .14); color: var(--ok); }
 
 /* chips */
-.chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 10px; padding: 0 16px; scrollbar-width: none; }
+.chips { display: flex; gap: 8px; overflow-x: auto; margin: -6px -16px 4px; padding: 6px 16px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 18px; background: var(--surface2); font-size: 14px; font-weight: 600; white-space: nowrap; flex: none; }
 .chip.on { background: var(--text); color: #000; }
@@ -342,3 +342,26 @@ input.seek::-moz-range-progress { height: 6px; border-radius: 3px; background: r
 .lbot { display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, .85); font-variant-numeric: tabular-nums; }
 .lbot .seek { flex: 1; margin: 0; }
 .btns .btn { padding: 0 8px; font-size: 15px; gap: 6px; }
+
+/* ---- touch targets: invisible hit areas of at least 44px around small controls ---- */
+.more, .rm, .hx, .icbtn, .btn-ico, .pmore, .lbtn, .dl, .searchbar .clear, #lib-sort, .toolbar .act, .chip { position: relative; }
+.more::after, .rm::after, .hx::after, .icbtn::after, .btn-ico::after, .pmore::after, .lbtn::after, .dl::after,
+.searchbar .clear::after, #lib-sort::after, .toolbar .act::after, .chip::after { content: ""; position: absolute; }
+.more::after { inset: -3px; }
+.rm::after { inset: -8px; }
+.hx::after, .icbtn::after, .pmore::after { inset: -6px; }
+.btn-ico::after, .dl::after { inset: -5px; }
+.lbtn::after { inset: -3px; }
+.searchbar .clear::after { inset: -13px; }
+#lib-sort::after, .toolbar .act::after { inset: -13px -4px; }
+.chip::after { inset: -6px 0; }
+
+/* ---- iOS "Reduce Motion": keep state changes, drop the travel ---- */
+@media (prefers-reduced-motion: reduce) {
+  #sheet .box { animation: fade .2s; }
+  #full { transition: opacity .25s; }
+  #full.closing { transform: none; opacity: 0; }
+  #toast, #toast.show { transform: translateX(-50%); }
+  .eq i { animation: none; height: 8px; } .eq i:nth-child(2) { height: 13px; } .eq i:nth-child(3) { height: 5px; }
+  .cover-xl, #video, .reorder .row { transition: none; }
+}
