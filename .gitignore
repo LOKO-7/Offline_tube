@@ -13,3 +13,5 @@ relay/.relay-key
 .env*
 !.env.example
 /.wrangler/
+/backup/
+/ipa/
