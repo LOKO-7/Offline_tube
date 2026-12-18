@@ -8,10 +8,18 @@ import { Player } from './player';
 import { getRelay, pingRelay, setRelay } from './relay';
 import { isNative } from './native-http';
 import { addToPlaylist, queue } from './queue';
-import { getSettings, setSettings, QUALITY_LABELS, type Sort } from './settings';
+import { getSettings, setSettings, QUALITY_LABELS, SPEEDS, ACCENTS, speedLabel, type Sort, type Theme } from './settings';
+import { applyTheme, setPlayerOpen } from './theme';
+import { allPositions, isResumable } from './positions';
+import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { getMeta, getYtPlaylist, parsePlaylistId, parseVideoId, pickVideoItag, resetYt, searchVideos, type Hit, type Meta, type SearchPage, type YtPlaylist } from './yt';
 
 injectIcons();
+applyTheme();
+// The app stays in portrait; only the video player may rotate (see openFull / renderPlayer).
+const lockPortrait = () => { if (isNative) ScreenOrientation.lock({ orientation: 'portrait' }).catch(() => {}); };
+const allowRotation = () => { if (isNative) ScreenOrientation.unlock().catch(() => {}); };
+lockPortrait();
 
 // ---------- helpers ----------
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -50,20 +58,29 @@ $('#app').innerHTML = `
     <div class="bgimg" id="full-bg"></div><div class="shade"></div>
     <div class="in">
       <button class="grabzone" id="full-close" aria-label="Închide"><div class="grab"></div></button>
-      <div class="stage"><div class="cover-xl" id="full-cover"></div><video id="video" playsinline controls hidden></video></div>
-      <div class="ptitle"><div class="meta"><b id="full-title"></b><small id="full-author"></small></div><button class="pmore" id="full-more" aria-label="Opțiuni">${ic('dots', 's')}</button></div>
-      <input class="seek" id="full-seek" type="range" min="0" max="1000" value="0" aria-label="Poziție">
-      <div class="times"><span id="full-pos">0:00</span><span id="full-len">0:00</span></div>
-      <div class="pctl">
-        <button id="full-prev" aria-label="Anterior">${ic('prev', 'xl')}</button>
-        <button id="full-toggle" class="play" aria-label="Play sau pauză"></button>
-        <button id="full-next" aria-label="Următorul">${ic('next', 'xl')}</button>
+      <div class="stage"><div class="cover-xl" id="full-cover"></div><div class="vwrap" id="vwrap" hidden><video id="video" playsinline></video><span class="vhint" id="vhint">Dublu-tap: mărește</span></div></div>
+      <div class="pbody">
+        <div class="ptitle"><div class="meta"><b id="full-title"></b><small id="full-author"></small></div><button class="pmore" id="full-more" aria-label="Opțiuni">${ic('dots', 's')}</button></div>
+        <div class="resume" id="full-resume" hidden><span id="full-resume-t"></span><button id="full-restart">De la început</button></div>
+        <input class="seek" id="full-seek" type="range" min="0" max="1000" value="0" aria-label="Poziție">
+        <div class="times"><span id="full-pos">0:00</span><span id="full-len">0:00</span></div>
+        <div class="pctl">
+          <button id="full-prev" aria-label="Anterior">${ic('prev', 'xl')}</button>
+          <button id="full-toggle" class="play" aria-label="Play sau pauză"></button>
+          <button id="full-next" aria-label="Următorul">${ic('next', 'xl')}</button>
+        </div>
+        <div class="psec">
+          <button id="full-shuffle" aria-label="Amestecă">${ic('shuffle')}</button>
+          <button id="full-speed" class="speed" aria-label="Viteză">1×</button>
+          <button id="full-queue" aria-label="Urmează">${ic('list')}</button>
+          <button id="full-repeat" aria-label="Repetă">${ic('repeat')}</button>
+        </div>
       </div>
-      <div class="psec">
-        <button id="full-shuffle" aria-label="Amestecă">${ic('shuffle')}</button>
-        <button id="full-queue" aria-label="Urmează">${ic('list')}</button>
-        <button id="full-repeat" aria-label="Repetă">${ic('repeat')}</button>
-      </div>
+    </div>
+    <div class="lov" id="lov" hidden>
+      <div class="ltop"><button class="lbtn" id="l-close" aria-label="Închide">${ic('chevdown')}</button><div class="meta"><b id="l-title"></b><small id="l-author"></small></div><button class="speed" id="l-speed">1×</button><button class="lbtn" id="l-more" aria-label="Opțiuni">${ic('dots', 's')}</button></div>
+      <div class="lmid"><button id="l-prev" aria-label="Anterior">${ic('prev', 'xl')}</button><button class="play" id="l-toggle" aria-label="Play sau pauză"></button><button id="l-next" aria-label="Următorul">${ic('next', 'xl')}</button></div>
+      <div class="lbot"><span id="l-pos">0:00</span><input class="seek" id="l-seek" type="range" min="0" max="1000" value="0" aria-label="Poziție"><span id="l-len">0:00</span></div>
     </div>
   </div>
   <div id="sheet" hidden><div class="dim"></div><div class="box"><div class="grab"></div><div id="sheet-body"></div></div></div>
@@ -84,7 +101,7 @@ document.querySelectorAll<HTMLButtonElement>('nav.tabbar button').forEach((b) =>
   showTab(b.dataset.tab!);
 }));
 function resetTab(name: string) {
-  if (name === 'library') openPlaylist = null;
+  if (name === 'library') { openPlaylist = null; reorderMode = false; }
   if (name === 'search') searchView = 'results';
   if (name === 'settings') settingsView = 'root';
 }
@@ -117,6 +134,12 @@ function sheet(opts: { head?: string; title?: string; items: SheetItem[] }) {
     closeSheet();
     void opts.items[Number(b.dataset.i)].run(); // called synchronously: keeps the tap's user activation (needed for Share)
   });
+}
+/** A sheet with custom content; `bind` wires up its controls. */
+function sheetCustom(html: string, bind: (body: HTMLElement) => void) {
+  $('#sheet-body').innerHTML = html;
+  $('#sheet').hidden = false;
+  bind($('#sheet-body'));
 }
 const closeSheet = () => { $('#sheet').hidden = true; };
 $('#sheet .dim').onclick = closeSheet;
@@ -160,16 +183,29 @@ function itemRow(it: Item, i: number): string {
   const now = player.current?.id === it.id;
   const art = thumbOf(it);
   return `<li class="row ${now ? 'now' : ''}" data-i="${i}">
-    <div class="art" ${bg(art)}>${art ? (it.kind === 'video' ? `<span class="badge">${dur(it.duration)}</span>` : '') : ic(it.kind === 'audio' ? 'music' : 'film')}</div>
-    <div class="meta"><b>${esc(it.title)}</b><small>${now ? `<span class="eq ${player.playing ? '' : 'paused'}"><i></i><i></i><i></i></span>` : ''}${pill(it)}${esc(it.author || '')}${it.author ? ' · ' : ''}${it.kind === 'audio' ? dur(it.duration) : mb(it.size)}</small></div>
+    <div class="art" ${bg(art)}>${art ? (it.kind === 'video' && !resumeOf(it) ? `<span class="badge">${dur(it.duration)}</span>` : '') : ic(it.kind === 'audio' ? 'music' : 'film')}${resumeBar(it)}</div>
+    <div class="meta"><b>${esc(it.title)}</b><small>${now ? `<span class="eq ${player.playing ? '' : 'paused'}"><i></i><i></i><i></i></span>` : ''}${resumeOf(it) ? `<span class="left">Rămas ${dur(resumeOf(it)!.d - resumeOf(it)!.t)}</span>` : pill(it)}${esc(it.author || '')}${it.author ? ' · ' : ''}${it.kind === 'audio' ? dur(it.duration) : mb(it.size)}</small></div>
     <button class="more" data-more="${esc(it.id)}" aria-label="Opțiuni">${ic('dots')}</button>
   </li>`;
 }
 
+/** Saved position for an item, if "resume" applies to it. */
+function resumeOf(it: Item) {
+  const s = getSettings();
+  if (!s.resume || it.duration < s.resumeMinMinutes * 60) return undefined;
+  const p = positions[it.id];
+  return isResumable(p) ? p : undefined;
+}
+const resumeBar = (it: Item) => { const p = resumeOf(it); return p ? `<div class="rp"><i style="width:${Math.round((p.t / p.d) * 100)}%"></i></div>` : ''; };
+let positions = allPositions();
+let reorderMode = false;
+
 function renderLibrary() {
+  positions = allPositions();
   const t = $('#tab-library');
   const pl = openPlaylist ? playlists.find((x) => x.id === openPlaylist) : null;
   if (openPlaylist && !pl) openPlaylist = null;
+  if (pl && reorderMode) return renderReorder(t, pl);
   if (pl) {
     const list = playlistItems(pl);
     t.innerHTML = `
@@ -180,9 +216,10 @@ function renderLibrary() {
       <div class="searchbar"><span>${ic('search', 's')}</span><input id="lib-q" type="search" placeholder="Caută în playlist" value="${esc(libQuery)}" autocomplete="off"></div>
       <ul class="list" id="lib-list"></ul>`;
     $('#pl-back').onclick = () => { openPlaylist = null; libQuery = ''; renderLibrary(); };
-    $('#pl-play').onclick = () => { const l = visibleItems(); if (l.length) { player.shuffle = false; void player.playQueue(l, 0); } };
-    $('#pl-shuffle').onclick = () => { const l = visibleItems(); if (l.length) { player.shuffle = true; void player.playQueue(l, Math.floor(Math.random() * l.length)); } };
+    $('#pl-play').onclick = () => { const l = visibleItems(); if (l.length) { player.setShuffle(false); void player.playQueue(l, 0); } };
+    $('#pl-shuffle').onclick = () => { const l = visibleItems(); if (l.length) { player.setShuffle(true); void player.playQueue(l, Math.floor(Math.random() * l.length)); } };
     $('#pl-more').onclick = () => sheet({ title: pl.name, items: [
+      { icon: 'sort', label: 'Reordonează', run: () => { reorderMode = true; libQuery = ''; renderLibrary(); } },
       { icon: 'edit', label: 'Redenumește', run: async () => { const n = prompt('Nume nou', pl.name)?.trim(); if (n) { pl.name = n; await putPlaylist(pl); await refresh(); } } },
       { icon: 'trash', label: 'Șterge playlistul (fișierele rămân)', danger: true, run: async () => { if (confirm(`Ștergi playlistul „${pl.name}”?`)) { await deletePlaylist(pl.id); openPlaylist = null; await refresh(); } } },
       { icon: 'trash', label: 'Șterge playlistul și fișierele', danger: true, run: async () => {
@@ -206,12 +243,75 @@ function renderLibrary() {
     document.getElementById('lib-shuffle')?.addEventListener('click', () => {
       const l = visibleItems();
       if (!l.length) return;
-      player.shuffle = true;
+      player.setShuffle(true);
       void player.playQueue(l, Math.floor(Math.random() * l.length));
     });
   }
   ($('#lib-q') as HTMLInputElement).oninput = (e) => { libQuery = (e.target as HTMLInputElement).value; renderLibList(); };
   renderLibList();
+}
+
+/** Playlist reorder mode: hold the ≡ handle and drag; ✕ removes from the playlist (the file stays). */
+function renderReorder(t: HTMLElement, pl: Playlist) {
+  const list = playlistItems(pl);
+  t.innerHTML = `
+    <div class="navrow"><button class="back" id="ro-back">${ic('left')}Bibliotecă</button><button class="txt strong" id="ro-done">Gata</button></div>
+    <h1>${esc(pl.name)}</h1>
+    <div class="sub">${list.length} elemente · ${mb(totalSize(list))} · <span class="acc">Mod reordonare</span></div>
+    <ul class="list reorder" id="ro-list">${list.map((it) => `
+      <li class="row" data-id="${esc(it.id)}">
+        <span class="grip" aria-label="Mută">${ic('sort')}</span>
+        <div class="art" ${bg(thumbOf(it))}>${thumbOf(it) ? '' : ic(it.kind === 'audio' ? 'music' : 'film')}</div>
+        <div class="meta"><b>${esc(it.title)}</b><small>${pill(it)}${dur(it.duration)}</small></div>
+        <button class="rm" aria-label="Scoate din playlist">${ic('x', 's')}</button>
+      </li>`).join('')}</ul>
+    <p class="hint">Ține apăsat pe ≡ și trage pentru a muta · ✕ scoate din playlist</p>`;
+  const done = () => { reorderMode = false; renderLibrary(); };
+  $('#ro-done').onclick = done;
+  $('#ro-back').onclick = () => { reorderMode = false; openPlaylist = null; renderLibrary(); };
+  const ul = $('#ro-list');
+  ul.querySelectorAll<HTMLButtonElement>('.rm').forEach((b) => b.onclick = async () => {
+    const id = b.closest<HTMLElement>('li')!.dataset.id!;
+    pl.itemIds = pl.itemIds.filter((x) => x !== id);
+    await putPlaylist(pl);
+    await refresh();
+  });
+  ul.querySelectorAll<HTMLElement>('.grip').forEach((grip) => grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const li = grip.closest<HTMLElement>('li')!;
+    const rows = [...ul.children] as HTMLElement[];
+    const from = rows.indexOf(li);
+    const h = li.getBoundingClientRect().height;
+    const startY = e.clientY;
+    let to = from;
+    li.classList.add('dragging');
+    grip.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const dy = ev.clientY - startY;
+      li.style.transform = `translateY(${dy}px) scale(1.02)`;
+      to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+      rows.forEach((r, i) => {
+        if (r === li) return;
+        const shift = from < to && i > from && i <= to ? -h : from > to && i < from && i >= to ? h : 0;
+        r.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    };
+    const up = async () => {
+      grip.removeEventListener('pointermove', move);
+      rows.forEach((r) => { r.style.transform = ''; });
+      li.classList.remove('dragging');
+      if (to === from) return;
+      const ids = rows.map((r) => r.dataset.id!);
+      const [moved] = ids.splice(from, 1);
+      ids.splice(to, 0, moved);
+      pl.itemIds = ids;
+      await putPlaylist(pl);
+      await refresh();
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
+    grip.addEventListener('pointercancel', up, { once: true });
+  }));
 }
 
 function sortSheet() {
@@ -249,7 +349,13 @@ function renderLibList() {
       : `<div class="empty">${ic('lib')}Biblioteca ta e goală.<br>Caută ceva în tab-ul „Caută” ca să începi.</div>`;
     return;
   }
-  box.innerHTML = `<ul class="list">${list.map(itemRow).join('')}</ul>`;
+  // "Continue" section: started long items, most recent first (main library view only).
+  const cont = !openPlaylist && !libQuery.trim()
+    ? list.filter((it) => resumeOf(it)).sort((a, b) => positions[b.id].at - positions[a.id].at).slice(0, 5) : [];
+  box.innerHTML = cont.length
+    ? `<div class="section-t">Continuă</div><ul class="list">${cont.map((it) => itemRow(it, list.indexOf(it))).join('')}</ul>
+       <div class="section-t">Toate</div><ul class="list">${list.map(itemRow).join('')}</ul>`
+    : `<ul class="list">${list.map(itemRow).join('')}</ul>`;
   box.querySelectorAll<HTMLLIElement>('li[data-i]').forEach((li) => li.onclick = (e) => {
     const more = (e.target as HTMLElement).closest<HTMLElement>('[data-more]');
     if (more) { e.stopPropagation(); itemMenu(more.dataset.more!); return; }
@@ -385,13 +491,17 @@ function renderSearch() {
     </form>
     ${formatChips()}
     ${searchStatus ? `<p class="${searchStatus.startsWith('!') ? 'err' : 'muted'}">${esc(searchStatus.replace(/^!/, ''))}</p>` : ''}
-    ${!hits.length && !searchStatus ? `<div class="empty">${ic('search')}Caută un clip, o melodie sau lipește<br>un link de clip sau playlist YouTube.</div>` : ''}
+    <div id="s-history" ${searchText || hits.length || searchStatus ? 'hidden' : ''}>${historyHtml()}</div>
     <ul class="list" id="s-results">${hits.map(hitRow).join('')}</ul>
     ${searchMore ? '<button class="btn full" id="s-more">Mai multe rezultate</button>' : ''}`;
   const input = $('#s-q') as HTMLInputElement;
   $('#s-form').onsubmit = (e) => { e.preventDefault(); input.blur(); void runSearch(input.value); };
-  input.oninput = () => { $('#s-clear').hidden = !input.value; };
+  // Recent searches show while the field is empty.
+  const showHistory = () => { const h = $('#s-history'); h.hidden = !!input.value; if (!input.value) { h.innerHTML = historyHtml(); bindHistory(); } };
+  input.oninput = () => { $('#s-clear').hidden = !input.value; showHistory(); };
+  input.onfocus = () => { if (!input.value) showHistory(); };
   $('#s-clear').onclick = () => { input.value = ''; searchText = ''; hits = []; searchMore = null; searchStatus = ''; renderSearch(); input.focus(); };
+  bindHistory();
   bindChips();
   bindHits($('#s-results'), hits);
   document.getElementById('s-more')?.addEventListener('click', async (e) => {
@@ -405,10 +515,48 @@ function renderSearch() {
   });
 }
 
+// ---- search history (last 20, only on this phone) ----
+type HistEntry = { q: string; at: number };
+const HIST_KEY = 'oft.searchHistory';
+const getHistory = (): HistEntry[] => { try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch { return []; } };
+const saveHistory = (h: HistEntry[]) => localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 20)));
+const addHistory = (q: string) => saveHistory([{ q, at: Date.now() }, ...getHistory().filter((e) => e.q.toLowerCase() !== q.toLowerCase())]);
+const isLinkText = (q: string) => /^(https?:\/\/|www\.|m\.|youtu)/i.test(q);
+
+function historyHtml(): string {
+  const h = getHistory();
+  if (!h.length) return `<div class="empty">${ic('search')}Caută un clip, o melodie sau lipește<br>un link de clip sau playlist YouTube.</div>`;
+  return `<div class="section-t">Căutări recente <button class="txt" id="h-clear">Șterge tot</button></div>
+    <ul class="list hist">${h.map((e, i) => `
+      <li data-h="${i}"><span class="hi">${ic(isLinkText(e.q) ? 'link' : 'retry', 's')}</span><span class="hq">${esc(isLinkText(e.q) ? e.q.replace(/^https?:\/\/(www\.)?/, '') : e.q)}</span>
+        <button class="hx" data-hx="${i}" aria-label="Șterge căutarea">${ic('x', 's')}</button></li>`).join('')}</ul>
+    <p class="hint">Ultimele 20 de căutări, păstrate doar pe telefon.</p>`;
+}
+function bindHistory() {
+  const box = document.getElementById('s-history');
+  if (!box) return;
+  document.getElementById('h-clear')?.addEventListener('click', () => { saveHistory([]); box.innerHTML = historyHtml(); });
+  box.querySelectorAll<HTMLLIElement>('li[data-h]').forEach((li) => li.onclick = (e) => {
+    const h = getHistory();
+    const x = (e.target as HTMLElement).closest<HTMLElement>('[data-hx]');
+    if (x) {
+      e.stopPropagation();
+      h.splice(Number(x.dataset.hx), 1);
+      saveHistory(h);
+      box.innerHTML = historyHtml();
+      bindHistory();
+      return;
+    }
+    const q = h[Number(li.dataset.h)]?.q;
+    if (q) { ($('#s-q') as HTMLInputElement).value = q; void runSearch(q); }
+  });
+}
+
 async function runSearch(text: string) {
   const s = text.trim();
   searchText = s;
   if (!s) return;
+  addHistory(s);
   const looksLikeUrl = /^(https?:\/\/|www\.|m\.|youtu)/i.test(s);
   const listId = parsePlaylistId(s);
   const videoId = looksLikeUrl ? parseVideoId(s) : null;
@@ -630,6 +778,19 @@ async function renderSettings() {
   t.innerHTML = `
     <div class="navrow"></div>
     <h1>Setări</h1>
+    <div class="group-t">Aspect</div>
+    <div class="group">
+      <div class="themeseg">${(['auto', 'dark', 'light'] as Theme[]).map((th) => `
+        <button data-theme="${th}" class="${s.theme === th ? 'on' : ''}"><span class="pv pv-${th}"></span>${{ auto: 'Automat', dark: 'Întunecat', light: 'Luminos' }[th]}</button>`).join('')}</div>
+      <div class="sw-label">Culoare de accent</div>
+      <div class="swatches">${ACCENTS.map((a) => `<button class="sw ${s.accent === a.key ? 'on' : ''}" data-accent="${a.key}" aria-label="${a.label}" style="background:linear-gradient(135deg,${a.from},${a.to})"></button>`).join('')}</div>
+    </div>
+    <div class="group-t">Redare</div>
+    <div class="group">
+      ${row('set-speed', '#ff375f', 'play', 'Viteză implicită', speedLabel(s.speed))}
+      <button class="srow tall" id="set-resume"><span class="sq" style="background:#0a84ff">${ic('retry', 's')}</span><span class="lbl">Reia de unde ai rămas<span class="ssub">pentru elemente mai lungi de ${s.resumeMinMinutes} min</span></span><span class="toggle ${s.resume ? 'on' : ''}"></span></button>
+      ${row('set-resume-min', '#7c6cff', 'gauge', 'Prag reluare', `${s.resumeMinMinutes} min`)}
+    </div>
     <div class="group-t">Descărcări</div>
     <div class="group">
       ${row('set-q', '#ff375f', 'down', 'Format implicit', esc(QUALITY_LABELS[s.defaultQuality] ?? 'Audio'))}
@@ -659,6 +820,16 @@ async function renderSettings() {
     </div>
     <p class="foot">Offline Tube ${__APP_VERSION__} · build ${__BUILD__} · ${isNative ? 'aplicație nativă' : 'web'}</p>
     <input type="file" id="set-file" accept="audio/*,video/*,.m4a,.mp3,.mp4,.mov" multiple hidden>`;
+  t.querySelectorAll<HTMLButtonElement>('[data-theme]').forEach((b) => b.onclick = () => { setSettings({ theme: b.dataset.theme as Theme }); applyTheme(); void renderSettings(); });
+  t.querySelectorAll<HTMLButtonElement>('[data-accent]').forEach((b) => b.onclick = () => { setSettings({ accent: b.dataset.accent as any }); applyTheme(); void renderSettings(); });
+  $('#set-speed').onclick = () => sheet({ title: 'Viteză implicită', items: SPEEDS.map((v) => ({ icon: 'play', label: speedLabel(v), on: v === s.speed, run: () => {
+    setSettings({ speed: v });
+    // Apply to what's playing unless that item has its own speed.
+    if (player.current) { const sp = player.speedFor(player.current); player.el.defaultPlaybackRate = sp; player.el.playbackRate = sp; renderPlayer(); }
+    void renderSettings();
+  } })) });
+  $('#set-resume').onclick = () => { setSettings({ resume: !getSettings().resume }); void renderSettings(); };
+  $('#set-resume-min').onclick = () => sheet({ title: 'Reia doar elementele mai lungi de', items: [1, 5, 10, 20, 30].map((m) => ({ icon: 'gauge', label: `${m} min`, on: m === s.resumeMinMinutes, run: () => { setSettings({ resumeMinMinutes: m }); void renderSettings(); } })) });
   $('#set-q').onclick = () => sheet({ title: 'Format implicit', items: [0, 360, 480, 720, 1080].map((q) => ({ icon: q ? 'film' : 'music', label: QUALITY_LABELS[q], on: q === s.defaultQuality, run: () => { setSettings({ defaultQuality: q }); if (q) localStorage.setItem('oft.lastVideoQ', String(q)); void renderSettings(); } })) });
   $('#set-limit').onclick = () => sheet({ title: 'Limită de spațiu', items: [
     ...[0, 5, 10, 20, 50, 100].map((g) => ({ icon: 'gauge', label: g ? `${g} GB` : 'Fără limită', on: g === s.storageLimitGB, run: () => { setSettings({ storageLimitGB: g }); void renderSettings(); } })),
@@ -787,42 +958,67 @@ if (isNative) {
 }
 
 // ---------- mini + full player ----------
+const landscape = matchMedia('(orientation: landscape)');
+const fullOpen = () => !$('#full').hidden;
+
 function openFull() {
   const f = $('#full');
   f.classList.add('closing');
   f.hidden = false;
-  requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('closing')));
+  setPlayerOpen(true);
+  syncOrientation();
+  renderPlayer();
+  setTimeout(() => f.classList.remove('closing'), 30); // let the start position render, then slide up
 }
 function closeFull() {
   const f = $('#full');
   if (f.hidden) return;
   f.classList.add('closing');
+  setPlayerOpen(false);
+  lockPortrait();
   setTimeout(() => { f.hidden = true; f.classList.remove('closing'); }, 280);
+}
+/** Only the open video player may rotate; everything else stays portrait. */
+function syncOrientation() {
+  if (fullOpen() && player.current?.kind === 'video') allowRotation(); else lockPortrait();
 }
 
 function renderPlayer() {
   const it = player.current;
   $('#mini').hidden = !it;
   if (!it) { closeFull(); return; }
+  const isVideo = it.kind === 'video';
   const art = thumbOf(it);
   const big = art || (it.videoId ? ytThumb(it.videoId) : '');
   $('#mini-art').style.backgroundImage = art ? `url('${art}')` : '';
-  $('#mini-art').innerHTML = art ? '' : ic(it.kind === 'audio' ? 'music' : 'film', 's');
+  $('#mini-art').innerHTML = art ? '' : ic(isVideo ? 'film' : 'music', 's');
   $('#mini-title').textContent = it.title;
   $('#mini-author').textContent = it.author;
   $('#full-bg').style.backgroundImage = big ? `url('${big}')` : '';
   $('#full-cover').style.backgroundImage = big ? `url('${big}')` : '';
-  $('#full-title').textContent = it.title;
-  $('#full-author').textContent = it.author;
+  $('#full-title').textContent = it.title; $('#l-title').textContent = it.title;
+  $('#full-author').textContent = it.author; $('#l-author').textContent = it.author;
   const playing = player.playing;
   $('#mini-toggle').innerHTML = ic(playing ? 'pause' : 'play', 'l');
   $('#full-toggle').innerHTML = ic(playing ? 'pause' : 'play', 'xl');
+  $('#l-toggle').innerHTML = ic(playing ? 'pause' : 'play', 'xl');
   $('#full-cover').classList.toggle('paused', !playing);
-  $('#video').hidden = it.kind !== 'video';
-  $('#full-cover').hidden = it.kind === 'video';
+  const full = $('#full');
+  full.classList.toggle('video', isVideo);
+  full.classList.toggle('land', isVideo && landscape.matches);
+  $('#vwrap').hidden = !isVideo;
+  $('#full-cover').hidden = isVideo;
+  $('#lov').hidden = !(isVideo && landscape.matches) || !overlayVisible;
+  const sp = speedLabel(player.speed);
+  for (const id of ['#full-speed', '#l-speed']) { $(id).textContent = sp; $(id).classList.toggle('on', player.speed !== 1); }
+  // "Resumed from …" banner
+  const r = player.resumedFrom;
+  $('#full-resume').hidden = r == null;
+  if (r != null) $('#full-resume-t').innerHTML = `Reluat de la <b>${dur(r)}</b>`;
   $('#full-shuffle').classList.toggle('on', player.shuffle);
   $('#full-repeat').classList.toggle('on', player.repeat !== 'off');
   $('#full-repeat').innerHTML = ic(player.repeat === 'one' ? 'repeat1' : 'repeat');
+  if (fullOpen()) syncOrientation();
   updateTime();
 }
 let seeking = false;
@@ -831,48 +1027,137 @@ function updateTime() {
   const d = isFinite(el.duration) ? el.duration : 0;
   const p = d ? el.currentTime / d : 0;
   $('#mini-prog').style.width = `${p * 100}%`;
-  if (!$('#full').hidden) {
-    $('#full-pos').textContent = dur(el.currentTime);
-    $('#full-len').textContent = `-${dur(d - el.currentTime)}`;
-    if (!seeking) { const s = $('#full-seek') as HTMLInputElement; s.value = String(p * 1000); s.style.setProperty('--p', `${p * 100}%`); }
+  if (!fullOpen()) return;
+  for (const [pos, len, sk] of [['#full-pos', '#full-len', '#full-seek'], ['#l-pos', '#l-len', '#l-seek']]) {
+    $(pos).textContent = dur(el.currentTime);
+    $(len).textContent = `-${dur(d - el.currentTime)}`;
+    if (!seeking) { const s = $(sk) as HTMLInputElement; s.value = String(p * 1000); s.style.setProperty('--p', `${p * 100}%`); }
   }
 }
 let lastListRender = 0;
 player.onChange = () => {
   renderPlayer();
-  if (currentTab === 'library' && Date.now() - lastListRender > 200) { lastListRender = Date.now(); renderLibList(); }
+  if (currentTab === 'library' && !reorderMode && Date.now() - lastListRender > 200) { lastListRender = Date.now(); renderLibList(); }
 };
 player.onTime = updateTime;
 // Video needs a visible surface: open the full player when a video starts (otherwise only audio is heard).
-player.onLoad = (it) => { if (it.kind === 'video' && !document.hidden && $('#full').hidden) openFull(); };
+player.onLoad = (it) => {
+  if (it.kind === 'video' && !document.hidden && !fullOpen()) openFull();
+  $('#full').classList.remove('zoom');
+  if (fullOpen()) syncOrientation();
+};
 $('#mini').onclick = (e) => { if (!(e.target as HTMLElement).closest('button')) openFull(); };
 $('#mini-toggle').onclick = () => player.toggle();
 $('#mini-next').onclick = () => void player.next();
 $('#full-close').onclick = closeFull;
-$('#full-toggle').onclick = () => player.toggle();
-$('#full-next').onclick = () => void player.next();
-$('#full-prev').onclick = () => void player.prev();
-$('#full-shuffle').onclick = () => { player.shuffle = !player.shuffle; renderPlayer(); toast(player.shuffle ? 'Amestecare pornită' : 'Amestecare oprită'); };
+$('#l-close').onclick = closeFull;
+for (const id of ['#full-toggle', '#l-toggle']) $(id).onclick = () => { player.toggle(); pokeOverlay(); };
+for (const id of ['#full-next', '#l-next']) $(id).onclick = () => { void player.next(); pokeOverlay(); };
+for (const id of ['#full-prev', '#l-prev']) $(id).onclick = () => { void player.prev(); pokeOverlay(); };
+$('#full-restart').onclick = () => player.restart();
+$('#full-shuffle').onclick = () => { player.setShuffle(!player.shuffle); toast(player.shuffle ? 'Amestecare pornită' : 'Amestecare oprită'); };
 $('#full-repeat').onclick = () => {
   player.repeat = player.repeat === 'off' ? 'all' : player.repeat === 'all' ? 'one' : 'off';
   renderPlayer();
   toast({ off: 'Repetare oprită', all: 'Repetă toată lista', one: 'Repetă piesa curentă' }[player.repeat]);
 };
-$('#full-more').onclick = () => { if (player.current) itemMenu(player.current.id); };
-$('#full-queue').onclick = () => {
-  const next = player.upcoming();
-  if (!next.length) { toast('Nu mai urmează nimic', 'warn'); return; }
-  sheet({ title: `Urmează (${next.length})`, items: next.slice(0, 30).map((it, k) => ({ icon: it.kind === 'audio' ? 'music' : 'film', label: it.title, run: () => void player.jumpTo(player.index + 1 + k) })) });
-};
-const seek = $('#full-seek') as HTMLInputElement;
-seek.oninput = () => { seeking = true; seek.style.setProperty('--p', `${Number(seek.value) / 10}%`); };
-seek.onchange = () => { seeking = false; const d = player.el.duration; if (isFinite(d)) player.seek((Number(seek.value) / 1000) * d); };
-// Swipe down on the full player to close it.
+for (const id of ['#full-more', '#l-more']) $(id).onclick = () => { if (player.current) itemMenu(player.current.id); };
+for (const id of ['#full-speed', '#l-speed']) $(id).onclick = () => speedSheet();
+$('#full-queue').onclick = () => upNextSheet();
+for (const id of ['#full-seek', '#l-seek']) {
+  const sk = $(id) as HTMLInputElement;
+  sk.oninput = () => { seeking = true; sk.style.setProperty('--p', `${Number(sk.value) / 10}%`); pokeOverlay(); };
+  sk.onchange = () => { seeking = false; const d = player.el.duration; if (isFinite(d)) player.seek((Number(sk.value) / 1000) * d); };
+}
+
+function speedSheet() {
+  const cur = player.speed;
+  let scope: 'all' | 'item' = 'all';
+  const render = (body: HTMLElement) => {
+    body.innerHTML = `
+      <p class="sheet-h">Viteză de redare</p>
+      <p class="sheet-sub">Se aplică pieselor și clipurilor; tonul vocii rămâne natural.</p>
+      <div class="speeds">${SPEEDS.map((s) => `<button data-s="${s}" class="${s === cur ? 'on' : ''}">${speedLabel(s)}</button>`).join('')}</div>
+      <button class="sitem ${scope === 'all' ? 'on' : ''}" data-scope="all">${ic('check', '', scope === 'all' ? 'tickl' : 'blank')}<span>Păstrează viteza pentru toate</span></button>
+      <button class="sitem ${scope === 'item' ? 'on' : ''}" data-scope="item">${ic('check', '', scope === 'item' ? 'tickl' : 'blank')}<span>Doar pentru acest element</span></button>`;
+    body.querySelectorAll<HTMLButtonElement>('[data-scope]').forEach((b) => b.onclick = () => { scope = b.dataset.scope as 'all' | 'item'; render(body); });
+    body.querySelectorAll<HTMLButtonElement>('[data-s]').forEach((b) => b.onclick = () => {
+      player.setSpeed(Number(b.dataset.s), scope);
+      closeSheet();
+      toast(`Viteză ${speedLabel(Number(b.dataset.s))}${scope === 'item' ? ' · doar acest element' : ''}`);
+    });
+  };
+  sheetCustom('', render);
+}
+
+function upNextSheet() {
+  const cur = player.current;
+  if (!cur) return;
+  const render = (body: HTMLElement) => {
+    const next = player.upcoming();
+    const total = next.reduce((a, b) => a + (b.duration || 0), 0);
+    const row = (it: Item, n: number) => `
+      <li class="row un" data-n="${n}">
+        <span class="n">${n + 1}</span>
+        <div class="art" ${bg(thumbOf(it))}>${thumbOf(it) ? '' : ic(it.kind === 'audio' ? 'music' : 'film', 's')}</div>
+        <div class="meta"><b>${esc(it.title)}</b><small>${pill(it)}${esc(it.author || '')}${it.author ? ' · ' : ''}${dur(it.duration)}</small></div>
+        <button class="rm" data-rm="${n}" aria-label="Scoate din coadă">${ic('x', 's')}</button>
+      </li>`;
+    body.innerHTML = `
+      <div class="un-h"><b>Acum se redă</b><span class="un-tags"><span class="tag ${player.shuffle ? 'on' : ''}">${ic('shuffle', 's')}Amestecat</span><span class="tag ${player.repeat !== 'off' ? 'on' : ''}">${ic(player.repeat === 'one' ? 'repeat1' : 'repeat', 's')}Repetă</span></span></div>
+      <div class="row un-now"><div class="art" ${bg(thumbOf(cur))}>${thumbOf(cur) ? '' : ic(cur.kind === 'audio' ? 'music' : 'film', 's')}</div>
+        <div class="meta"><b>${esc(cur.title)}</b><small><span class="eq ${player.playing ? '' : 'paused'}"><i></i><i></i><i></i></span>${esc(cur.author || '')}${cur.author ? ' · ' : ''}${dur(cur.duration)}</small></div></div>
+      <div class="un-h" style="margin-top:14px"><b>Urmează</b><span class="muted small">${next.length ? `${next.length} ${next.length === 1 ? 'element' : 'elemente'} · ${Math.round(total / 60)} min` : ''}</span></div>
+      ${next.length ? `<ul class="list">${next.map(row).join('')}</ul><p class="hint">Atinge un element ca să sari la el · ✕ îl scoate din coadă</p>`
+        : `<p class="hint">Nu mai urmează nimic${player.repeat === 'all' ? ' (lista se reia de la început)' : ''}.</p>`}`;
+    body.querySelectorAll<HTMLLIElement>('li[data-n]').forEach((li) => li.onclick = (e) => {
+      const rm = (e.target as HTMLElement).closest<HTMLElement>('[data-rm]');
+      const n = Number(li.dataset.n);
+      if (rm) { e.stopPropagation(); player.removeAt(player.index + 1 + n); render(body); return; }
+      closeSheet();
+      void player.jumpTo(player.index + 1 + n);
+    });
+  };
+  sheetCustom('', render);
+}
+
+// Video: double-tap toggles a bigger, cropped view (portrait). In landscape a tap shows/hides the controls.
+let overlayVisible = true;
+let overlayTimer = 0;
+function pokeOverlay() {
+  if (!$('#full').classList.contains('land')) return;
+  overlayVisible = true;
+  $('#lov').hidden = false;
+  clearTimeout(overlayTimer);
+  overlayTimer = window.setTimeout(() => { if (player.playing && !seeking) { overlayVisible = false; $('#lov').hidden = true; } }, 3000);
+}
+let lastTap = 0;
+$('#vwrap').addEventListener('click', () => {
+  if ($('#full').classList.contains('land')) { if ($('#lov').hidden) pokeOverlay(); return; }
+  const now = Date.now();
+  if (now - lastTap < 320) {
+    const z = $('#full').classList.toggle('zoom');
+    const hint = $('#vhint');
+    hint.textContent = z ? 'Dublu-tap: normal' : 'Dublu-tap: mărește';
+    hint.classList.add('show');
+    setTimeout(() => hint.classList.remove('show'), 1500);
+    lastTap = 0;
+  } else lastTap = now;
+});
+$('#lov').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('button, input')) return;
+  overlayVisible = false; $('#lov').hidden = true; clearTimeout(overlayTimer);
+});
+let wasLand = landscape.matches;
+const onRotate = () => { if (landscape.matches === wasLand) return; wasLand = landscape.matches; renderPlayer(); if (landscape.matches) pokeOverlay(); };
+landscape.addEventListener('change', onRotate);
+window.addEventListener('resize', onRotate); // some WebViews only report the rotation as a resize
+// Swipe down on the full player to close it (portrait only).
 let touchY = 0;
 $('#full').addEventListener('touchstart', (e) => { touchY = e.touches[0].clientY; }, { passive: true });
 $('#full').addEventListener('touchend', (e) => {
   const dy = e.changedTouches[0].clientY - touchY;
-  if (dy > 90 && !(e.target as HTMLElement).closest('input, video')) closeFull();
+  if (dy > 90 && !landscape.matches && !(e.target as HTMLElement).closest('input, video, .vwrap')) closeFull();
 }, { passive: true });
 
 // ---------- lifecycle logging (helps diagnose iOS background behaviour) ----------

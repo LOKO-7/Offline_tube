@@ -1,0 +1,503 @@
+<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Offline Tube — machetă v0.5</title><style>
+  :root {
+    --bg: #0b0b0f; --surface: #16161c; --surface2: #1f1f27; --surface3: #2a2a34;
+    --text: #f5f5f7; --muted: #8e8e98; --sep: rgba(255,255,255,.08);
+    --accent: #ff375f; --accent2: #ff6b3d; --audio: #ff375f; --video: #7c6cff; --ok: #32d74b; --warn: #ffd60a;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9e9ee; font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; }
+  .page { padding: 28px; display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; }
+  .cap { width: 390px; }
+  .cap h3 { color: #1c1c1e; font-size: 15px; margin: 0 0 10px 6px; font-weight: 600; }
+  .phone { width: 390px; height: 844px; border-radius: 54px; background: var(--bg); position: relative; overflow: hidden; box-shadow: 0 0 0 10px #1c1c1e, 0 0 0 12px #3a3a3c, 0 30px 60px rgba(0,0,0,.35); }
+  .status { height: 54px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 30px 8px 36px; font-size: 16px; font-weight: 600; }
+  .status .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 124px; height: 36px; border-radius: 20px; background: #000; }
+  .status .r { display: flex; gap: 6px; align-items: center; }
+  .scroll { position: absolute; top: 54px; bottom: 0; left: 0; right: 0; overflow: hidden; padding: 0 16px 200px; }
+  svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.i.s { width: 18px; height: 18px; } svg.i.l { width: 30px; height: 30px; } svg.i.xl { width: 40px; height: 40px; }
+  .navrow { display: flex; justify-content: space-between; align-items: center; height: 44px; color: var(--accent); font-size: 17px; }
+  .navrow .btn-ico { width: 34px; height: 34px; border-radius: 17px; background: var(--surface2); display: grid; place-items: center; color: var(--accent); }
+  h1 { font-size: 34px; font-weight: 700; letter-spacing: .3px; margin: 2px 0 2px; }
+  .sub { color: var(--muted); font-size: 15px; margin-bottom: 14px; }
+  .searchbar { display: flex; align-items: center; gap: 8px; height: 38px; border-radius: 11px; background: var(--surface2); padding: 0 10px; color: var(--muted); font-size: 17px; margin-bottom: 12px; }
+  .searchbar.lg { height: 44px; border-radius: 13px; }
+  .seg { display: flex; background: var(--surface2); border-radius: 10px; padding: 2px; margin-bottom: 8px; }
+  .seg span { flex: 1; text-align: center; font-size: 13px; font-weight: 600; padding: 7px 0; border-radius: 8px; color: var(--text); }
+  .seg span.on { background: var(--surface3); box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 4px; color: var(--muted); font-size: 13px; }
+  .toolbar .sort { display: flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 9px 0; position: relative; }
+  .row + .row::before { content: ""; position: absolute; top: 0; left: 68px; right: 0; height: 1px; background: var(--sep); }
+  .art { width: 56px; height: 56px; border-radius: 9px; background: var(--surface3) center/cover; flex: none; position: relative; }
+  .art.wide { width: 96px; height: 54px; border-radius: 9px; }
+  .art .badge { position: absolute; right: 4px; bottom: 4px; background: rgba(0,0,0,.75); color: #fff; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 4px; }
+  .meta { flex: 1; min-width: 0; }
+  .meta b { display: block; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta small { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; }
+  .pill { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; letter-spacing: .2px; }
+  .pill.a { background: rgba(255,55,95,.16); color: #ff6f8c; } .pill.v { background: rgba(124,108,255,.18); color: #a59bff; }
+  .row.now .meta b { color: var(--accent); }
+  .eq { display: flex; gap: 2px; align-items: flex-end; height: 14px; } .eq i { width: 3px; background: var(--accent); border-radius: 2px; }
+  .more { color: var(--muted); }
+  .dl { width: 34px; height: 34px; border-radius: 17px; background: rgba(255,55,95,.14); color: var(--accent); display: grid; place-items: center; flex: none; }
+  .dl.done { background: rgba(50,215,75,.14); color: var(--ok); }
+  .chips { display: flex; gap: 8px; overflow: hidden; margin-bottom: 10px; }
+  .chip { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 18px; background: var(--surface2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .chip.on { background: var(--text); color: #000; }
+  .section-t { font-size: 20px; font-weight: 700; margin: 16px 0 6px; display: flex; justify-content: space-between; align-items: baseline; }
+  .section-t a { font-size: 15px; color: var(--accent); font-weight: 500; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card-pl .cover { aspect-ratio: 1; border-radius: 12px; background: var(--surface3); display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+  .card-pl .cover div { background: center/cover; }
+  .card-pl b { display: block; font-size: 15px; margin-top: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-pl small { color: var(--muted); font-size: 13px; }
+  .card-pl.new .cover { display: grid; place-items: center; grid-template-columns: 1fr; border: 2px dashed var(--surface3); background: transparent; color: var(--accent); }
+  /* mini player + tab bar */
+  .mini { position: absolute; left: 8px; right: 8px; bottom: 92px; height: 62px; border-radius: 16px; background: rgba(40,40,50,.78); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); display: flex; align-items: center; gap: 10px; padding: 0 10px 0 8px; box-shadow: 0 8px 30px rgba(0,0,0,.45); overflow: hidden; }
+  .mini .art { width: 46px; height: 46px; border-radius: 8px; }
+  .mini .meta b { font-size: 15px; } .mini .meta small { font-size: 12px; }
+  .mini .ctl { display: flex; gap: 14px; align-items: center; padding-right: 4px; }
+  .mini .prog { position: absolute; left: 0; bottom: 0; height: 2px; width: 38%; background: var(--accent); }
+  .tabbar { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: rgba(18,18,24,.82); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); border-top: 1px solid var(--sep); display: flex; padding: 7px 6px 0; }
+  .tabbar div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; font-weight: 600; color: #7c7c86; position: relative; }
+  .tabbar div.on { color: var(--accent); }
+  .tabbar .cnt { position: absolute; top: -3px; left: 54%; background: var(--accent); color: #fff; font-size: 11px; min-width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 9px; padding: 0 5px; }
+  .home-ind { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: #fff; opacity: .85; }
+  /* buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; border-radius: 14px; font-size: 16px; font-weight: 600; background: var(--surface2); color: var(--text); padding: 0 16px; }
+  .btn.pri { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
+  .btn.full { width: 100%; }
+  .btns { display: flex; gap: 10px; } .btns .btn { flex: 1; }
+  /* detail */
+  .hero { width: 100%; aspect-ratio: 16/9; border-radius: 16px; background: center/cover; margin: 4px 0 12px; position: relative; }
+  .hero .dur { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.75); font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
+  .h2 { font-size: 20px; font-weight: 700; line-height: 1.25; margin: 0 0 4px; }
+  .opt { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 14px; background: var(--surface); margin-bottom: 8px; border: 1.5px solid transparent; }
+  .opt.on { border-color: var(--accent); background: rgba(255,55,95,.08); }
+  .opt .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; }
+  .opt .ic.a { background: rgba(255,55,95,.16); color: var(--accent); } .opt .ic.v { background: rgba(124,108,255,.18); color: #a59bff; }
+  .opt .meta b { font-size: 15px; } .opt .sz { color: var(--muted); font-size: 14px; font-weight: 600; }
+  .radio { width: 22px; height: 22px; border-radius: 11px; border: 2px solid var(--surface3); flex: none; }
+  .opt.on .radio { border: 7px solid var(--accent); }
+  /* queue */
+  .qcard { background: var(--surface); border-radius: 16px; padding: 12px; margin-bottom: 10px; }
+  .qcard .row { padding: 0; }
+  .bar { height: 5px; border-radius: 3px; background: var(--surface3); margin-top: 10px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .qstat { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .icbtn { width: 32px; height: 32px; border-radius: 16px; background: var(--surface2); display: grid; place-items: center; color: var(--muted); flex: none; }
+  .err { color: #ff6961; font-size: 13px; }
+  .note { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border-radius: 14px; padding: 12px; color: var(--muted); font-size: 13px; line-height: 1.4; margin: 6px 0 14px; }
+  .note svg { color: var(--accent); margin-top: 1px; }
+  /* storage */
+  .big { font-size: 44px; font-weight: 700; letter-spacing: -.5px; }
+  .big small { font-size: 18px; color: var(--muted); font-weight: 600; }
+  .stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface3); margin: 12px 0 10px; }
+  .stack i { display: block; height: 100%; }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+  .tile { background: var(--surface); border-radius: 16px; padding: 14px; }
+  .tile .ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; margin-bottom: 10px; }
+  .tile b { font-size: 22px; display: block; } .tile small { color: var(--muted); font-size: 13px; }
+  .check { width: 24px; height: 24px; border-radius: 12px; border: 2px solid var(--surface3); flex: none; }
+  .check.on { background: var(--accent); border-color: var(--accent); display: grid; place-items: center; color: #fff; }
+  /* settings */
+  .group-t { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .4px; margin: 18px 4px 6px; }
+  .group { background: var(--surface); border-radius: 14px; overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 0 14px; min-height: 48px; position: relative; font-size: 16px; }
+  .srow + .srow::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; height: 1px; background: var(--sep); }
+  .srow .sq { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; flex: none; }
+  .srow .val { margin-left: auto; color: var(--muted); display: flex; align-items: center; gap: 4px; font-size: 15px; }
+  .toggle { margin-left: auto; width: 51px; height: 31px; border-radius: 16px; background: var(--ok); position: relative; }
+  .toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff; }
+  .foot { color: var(--muted); font-size: 13px; margin: 6px 4px 0; line-height: 1.4; }
+  /* full player */
+  .player { position: absolute; inset: 0; overflow: hidden; }
+  .player .bgimg { position: absolute; inset: -60px; background: center/cover; filter: blur(60px) saturate(1.4) brightness(.55); transform: scale(1.2); }
+  .player .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.05), rgba(0,0,0,.55)); }
+  .player .in { position: relative; padding: 60px 28px 0; display: flex; flex-direction: column; height: 100%; }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.4); margin: 0 auto 26px; }
+  .cover-xl { width: 100%; aspect-ratio: 1; border-radius: 18px; background: center/cover; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+  .ptitle { display: flex; justify-content: space-between; align-items: center; margin-top: 34px; }
+  .ptitle b { font-size: 22px; display: block; } .ptitle small { font-size: 18px; color: rgba(255,255,255,.65); }
+  .ptitle .more { width: 32px; height: 32px; border-radius: 16px; background: rgba(255,255,255,.14); display: grid; place-items: center; color: #fff; }
+  .slider { height: 6px; border-radius: 3px; background: rgba(255,255,255,.22); margin-top: 26px; position: relative; }
+  .slider i { position: absolute; left: 0; top: 0; bottom: 0; width: 42%; background: rgba(255,255,255,.9); border-radius: 3px; }
+  .times { display: flex; justify-content: space-between; font-size: 12px; color: rgba(255,255,255,.6); margin-top: 8px; font-weight: 600; }
+  .pctl { display: flex; justify-content: space-around; align-items: center; margin-top: 22px; }
+  .pctl .play { width: 78px; height: 78px; border-radius: 39px; background: #fff; color: #000; display: grid; place-items: center; }
+  .pctl .play svg { fill: #000; stroke: #000; }
+  .psec { display: flex; justify-content: space-between; margin-top: 30px; color: rgba(255,255,255,.7); }
+  .psec .on { color: var(--accent); }
+  /* sheet */
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #1c1c22; border-radius: 22px 22px 0 0; padding: 8px 16px 34px; }
+  .sheet .grab { margin: 0 auto 14px; background: #48484f; }
+  .sheet .head { display: flex; gap: 12px; align-items: center; padding-bottom: 14px; border-bottom: 1px solid var(--sep); margin-bottom: 8px; }
+  .srow2 { display: flex; align-items: center; gap: 14px; height: 52px; font-size: 17px; }
+  .srow2 svg { color: var(--muted); } .srow2.danger, .srow2.danger svg { color: #ff453a; }
+  .toast { position: absolute; left: 50%; bottom: 168px; transform: translateX(-50%); background: rgba(50,50,60,.92); backdrop-filter: blur(20px); padding: 10px 16px; border-radius: 20px; font-size: 14px; font-weight: 600; display: flex; gap: 8px; align-items: center; white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .toast svg { color: var(--ok); }
+</style></head><body><svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-lib" viewBox="0 0 24 24"><path d="M4 19V5M8 19V5M12 19l4-14 4 1-4 14z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-disk" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5.5 13 8 5h8l2.5 8M7 16.5h.01M11 16.5h.01"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M4 5v14l9-7zM13 5v14l9-7z" fill="currentColor"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M20 5v14l-9-7zM11 5v14l-9-7z" fill="currentColor"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M10 18h4"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5M2 12h20"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M21 15V6M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM12 12H3M16 6H3M12 18H3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01M2 9a15 15 0 0 1 20 0"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+    <symbol id="i-pl-add" viewBox="0 0 24 24"><path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/></symbol>
+  </defs>
+</svg><style>
+  .phone.light { --bg: #f2f2f7; --surface: #ffffff; --surface2: #e5e5ea; --surface3: #d1d1d6; --text: #0b0b0f; --muted: #6e6e78; --sep: rgba(0,0,0,.09); color: var(--text); }
+  .phone.light .tabbar { background: rgba(249,249,251,.86); }
+  .phone.light .tabbar div { color: #8e8e93; }
+  .phone.light .mini { background: rgba(255,255,255,.86); box-shadow: 0 8px 30px rgba(0,0,0,.14); }
+  .phone.light .home-ind { background: #000; }
+  .phone.light .seg span.on { background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+  .phone.light .chip.on { background: #0b0b0f; color: #fff; }
+  .phone.light .art .badge { color: #fff; }
+  .phone.light .toggle::after { box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+  .acc-blue { --accent: #0a84ff; --accent2: #5e5ce6; }
+  .acc-blue .pill.a { background: rgba(10,132,255,.16); color: #4da3ff; }
+  .acc-blue .eq i, .acc-blue .rp i { background: var(--accent); }
+  .acc-green { --accent: #30d158; --accent2: #00c7be; }
+  .rp { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.45); border-radius: 0 0 9px 9px; overflow: hidden; }
+  .rp i { display: block; height: 100%; background: var(--accent); }
+  .left { color: var(--accent); font-weight: 600; }
+  .speed { font-size: 15px; font-weight: 700; padding: 4px 10px; border-radius: 10px; background: rgba(255,255,255,.14); color: #fff; }
+  .speed.on, .psec .speed.on { background: var(--accent); color: #fff; }
+  .resume { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,.12); font-size: 13px; color: rgba(255,255,255,.85); }
+  .resume b { color: #fff; }
+  .resume span.a { color: #fff; font-weight: 700; background: rgba(255,255,255,.18); padding: 4px 9px; border-radius: 8px; }
+  .speeds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 12px; }
+  .speeds span { text-align: center; padding: 12px 0; border-radius: 12px; background: var(--surface2); font-weight: 700; font-size: 16px; }
+  .speeds span.on { background: var(--accent); color: #fff; }
+  .swatches { display: flex; gap: 12px; padding: 14px; flex-wrap: wrap; }
+  .sw { width: 40px; height: 40px; border-radius: 20px; position: relative; }
+  .sw.on::after { content: ""; position: absolute; inset: -5px; border-radius: 25px; border: 2.5px solid var(--text); }
+  .themeseg { display: flex; gap: 10px; padding: 14px; }
+  .themeseg div { flex: 1; text-align: center; font-size: 13px; font-weight: 600; }
+  .themeseg .pv { height: 74px; border-radius: 12px; margin-bottom: 6px; border: 2px solid transparent; display: grid; grid-template-rows: 1fr 1fr; overflow: hidden; }
+  .themeseg .on .pv { border-color: var(--accent); }
+  .ssub { color: var(--muted); font-size: 12px; display: block; margin-top: 1px; }
+  .srow.tall { min-height: 60px; }
+  .grip { color: var(--muted); flex: none; } .rm { width: 28px; height: 28px; border-radius: 14px; background: var(--surface2); display: grid; place-items: center; color: var(--muted); flex: none; }
+  .row.dragging { background: var(--surface2); border-radius: 12px; padding: 9px 8px; margin: 0 -8px; box-shadow: 0 12px 30px rgba(0,0,0,.5); transform: scale(1.02); z-index: 2; }
+  .row.dragging::before, .row.dragging + .drop + .row::before { display: none; }
+  .drop { height: 3px; border-radius: 2px; background: var(--accent); margin: 2px 0; }
+  .hist { display: flex; align-items: center; gap: 12px; height: 48px; border-bottom: 1px solid var(--sep); font-size: 16px; color: var(--muted); }
+  .hist span:nth-child(2) { flex: 1; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hx { width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; color: var(--muted); }
+  .vid-edge { width: 100%; aspect-ratio: 16/9; background: #000 center/cover; margin-top: 26px; position: relative; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  .vid-edge.zoom { aspect-ratio: 4/3.4; }
+  .vhint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 11px; font-weight: 600; background: rgba(0,0,0,.55); padding: 3px 9px; border-radius: 10px; white-space: nowrap; }
+  .cap.land { width: 844px; }
+  .landphone { width: 844px; height: 390px; background: #000; }
+  .lv { position: absolute; inset: 0; background: #000 center/contain no-repeat; }
+  .lov { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: flex; flex-direction: column; justify-content: space-between; padding: 18px 56px 22px; }
+  .ltop { display: flex; align-items: center; gap: 14px; } .ltop b { display: block; font-size: 17px; } .ltop small { color: rgba(255,255,255,.7); font-size: 13px; }
+  .lbtn { width: 36px; height: 36px; border-radius: 18px; background: rgba(255,255,255,.16); display: grid; place-items: center; color: #fff; }
+  .lmid { display: flex; justify-content: center; align-items: center; gap: 64px; color: #fff; }
+  .lmid .play { width: 70px; height: 70px; border-radius: 35px; background: rgba(255,255,255,.92); color: #000; display: grid; place-items: center; } .lmid .play svg { fill: #000; stroke: #000; }
+  .lbot { display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.8); }
+  .sheet.upnext { top: 120px; overflow: hidden; }
+  .un-h { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 4px; } .un-h b { font-size: 17px; }
+  .un-tags { display: flex; gap: 6px; } .tag { display: flex; gap: 4px; align-items: center; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 8px; background: var(--surface2); color: var(--muted); } .tag.on { background: rgba(255,55,95,.16); color: var(--accent); }
+  .row.un-now { background: var(--surface2); border-radius: 14px; padding: 8px; }
+  .row.un { padding: 8px 0; } .row.un + .row.un::before { left: 92px; }
+  .row.un .n { width: 16px; text-align: center; color: var(--muted); font-size: 13px; font-weight: 700; flex: none; }
+  .row.un .art { width: 48px; height: 48px; }
+</style>
+<div class="page">
+
+  <!-- A. PLAYER: speed + resume -->
+  <div class="cap"><h3>A · Player: viteză și reluare</h3>
+  <div class="phone">
+    <div class="player">
+      <div class="bgimg" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"></div><div class="shade"></div>
+      <div class="status" style="position:relative"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+      <div class="in" style="padding-top:14px">
+        <div class="grab"></div>
+        <div class="cover-xl" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"></div>
+        <div class="ptitle"><div><b>Sintel – Open Movie</b><small>Blender</small></div><span class="more"><svg class="i s"><use href="#i-dots"/></svg></span></div>
+        <div class="resume"><span>Reluat de la <b>8:12</b></span><span class="a">De la început</span></div>
+        <div class="slider" style="margin-top:16px"><i style="width:55%"></i></div>
+        <div class="times"><span>8:14</span><span>-6:34</span></div>
+        <div class="pctl"><svg class="i xl"><use href="#i-prev"/></svg><span class="play"><svg class="i xl"><use href="#i-pause"/></svg></span><svg class="i xl"><use href="#i-next"/></svg></div>
+        <div class="psec" style="align-items:center"><svg class="i"><use href="#i-shuffle"/></svg><span class="speed on">1,25×</span><svg class="i"><use href="#i-list"/></svg><svg class="i"><use href="#i-repeat"/></svg></div>
+      </div>
+    </div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- B. SPEED SHEET -->
+  <div class="cap"><h3>B · Alegere viteză</h3>
+  <div class="phone">
+    <div class="player">
+      <div class="bgimg" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"></div><div class="shade"></div>
+      <div class="status" style="position:relative"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+      <div class="in" style="padding-top:14px"><div class="grab"></div><div class="cover-xl" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"></div></div>
+    </div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <p style="font-size:17px;font-weight:700;margin:0 0 4px">Viteză de redare</p>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 12px">Se aplică pieselor și clipurilor; tonul vocii rămâne natural.</p>
+      <div class="speeds"><span>0,5×</span><span>0,75×</span><span>1×</span><span class="on">1,25×</span><span>1,5×</span><span>1,75×</span><span>2×</span><span>2,5×</span></div>
+      <div class="srow2"><svg class="i"><use href="#i-check"/></svg>Păstrează viteza pentru toate</div>
+      <div class="srow2" style="color:var(--muted)"><svg class="i"><use href="#i-film"/></svg>Doar pentru acest element</div>
+    </div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- C. LIBRARY LIGHT + resume bars -->
+  <div class="cap"><h3>C · Temă deschisă + „rămas de ascultat”</h3>
+  <div class="phone light">
+    <div class="status"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+    <div class="scroll">
+      <div class="navrow"><span></span><span class="btn-ico"><svg class="i s"><use href="#i-sort"/></svg></span></div>
+      <h1>Bibliotecă</h1>
+      <div class="sub">48 elemente · 3,2 GB</div>
+      <div class="searchbar"><svg class="i s"><use href="#i-search"/></svg>Caută în bibliotecă</div>
+      <div class="seg"><span class="on">Toate</span><span>Muzică</span><span>Video</span><span>Playlisturi</span></div>
+      <div class="section-t">Continuă</div>
+      <div class="row"><div class="art" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"><div class="rp"><i style="width:55%"></i></div></div><div class="meta"><b>Sintel – Open Movie</b><small><span class="left">Rămas 6:34</span>· Blender</small></div><svg class="i more"><use href="#i-dots"/></svg></div>
+      <div class="row"><div class="art" style="background-image:url(https://i.ytimg.com/vi/R6MlUcmOul8/mqdefault.jpg)"><div class="rp"><i style="width:20%"></i></div></div><div class="meta"><b>Tears of Steel</b><small><span class="left">Rămas 9:48</span>· Blender</small></div><svg class="i more"><use href="#i-dots"/></svg></div>
+      <div class="section-t">Toate</div>
+      <div class="row now"><div class="art" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"></div><div class="meta"><b>Spring – Blender Open Movie</b><small><span class="eq"><i style="height:9px"></i><i style="height:14px"></i><i style="height:6px"></i></span>Blender Studio · 7:44</small></div><svg class="i more"><use href="#i-dots"/></svg></div>
+      <div class="row"><div class="art" style="background-image:url(https://i.ytimg.com/vi/l5OZu-IrXpw/mqdefault.jpg)"></div><div class="meta"><b>Singularity – Painterly Space Adventure</b><small><span class="pill a">AUDIO</span>Blender Studio · 6:31</small></div><svg class="i more"><use href="#i-dots"/></svg></div>
+    </div>
+    <div class="mini"><div class="art" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"></div><div class="meta"><b>Spring – Blender Open Movie</b><small>Blender Studio</small></div><div class="ctl"><svg class="i l"><use href="#i-pause"/></svg><svg class="i"><use href="#i-next"/></svg></div><div class="prog"></div></div>
+    <div class="tabbar"><div class="on"><svg class="i"><use href="#i-lib"/></svg>Bibliotecă</div><div><svg class="i"><use href="#i-search"/></svg>Caută</div><div><svg class="i"><use href="#i-down"/></svg>Descărcări</div><div><svg class="i"><use href="#i-disk"/></svg>Stocare</div><div><svg class="i"><use href="#i-gear"/></svg>Setări</div></div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- D. SETTINGS: appearance + playback (light) -->
+  <div class="cap"><h3>D · Setări: Aspect și Redare</h3>
+  <div class="phone light">
+    <div class="status"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+    <div class="scroll">
+      <div class="navrow"></div>
+      <h1>Setări</h1>
+      <div class="group-t">Aspect</div>
+      <div class="group">
+        <div class="themeseg">
+          <div><div class="pv" style="background:linear-gradient(135deg,#f2f2f7 50%,#0b0b0f 50%)"></div>Automat</div>
+          <div><div class="pv" style="background:#0b0b0f"></div>Întunecat</div>
+          <div class="on"><div class="pv" style="background:#f2f2f7;border-color:var(--accent)"></div>Luminos</div>
+        </div>
+        <div class="srow" style="min-height:0;padding-top:4px"><span class="lbl" style="color:var(--muted);font-size:13px">Culoare de accent</span></div>
+        <div class="swatches">
+          <span class="sw on" style="background:linear-gradient(135deg,#ff375f,#ff6b3d)"></span>
+          <span class="sw" style="background:linear-gradient(135deg,#0a84ff,#5e5ce6)"></span>
+          <span class="sw" style="background:linear-gradient(135deg,#bf5af2,#7c6cff)"></span>
+          <span class="sw" style="background:linear-gradient(135deg,#30d158,#00c7be)"></span>
+          <span class="sw" style="background:linear-gradient(135deg,#ff9f0a,#ff6b3d)"></span>
+          <span class="sw" style="background:linear-gradient(135deg,#ff453a,#ff375f)"></span>
+        </div>
+      </div>
+      <div class="group-t">Redare</div>
+      <div class="group">
+        <div class="srow"><span class="sq" style="background:#ff375f"><svg class="i s"><use href="#i-play"/></svg></span>Viteză implicită<span class="val">1×<svg class="i s"><use href="#i-right"/></svg></span></div>
+        <div class="srow tall"><span class="sq" style="background:#0a84ff"><svg class="i s"><use href="#i-retry"/></svg></span><span>Reia de unde ai rămas<span class="ssub">pentru elemente mai lungi de 10 min</span></span><span class="toggle"></span></div>
+        <div class="srow"><span class="sq" style="background:#7c6cff"><svg class="i s"><use href="#i-gauge"/></svg></span>Prag reluare<span class="val">10 min<svg class="i s"><use href="#i-right"/></svg></span></div>
+      </div>
+      <div class="group-t">Descărcări</div>
+      <div class="group">
+        <div class="srow"><span class="sq" style="background:#ff375f"><svg class="i s"><use href="#i-down"/></svg></span>Format implicit<span class="val">Audio<svg class="i s"><use href="#i-right"/></svg></span></div>
+      </div>
+    </div>
+    <div class="tabbar"><div><svg class="i"><use href="#i-lib"/></svg>Bibliotecă</div><div><svg class="i"><use href="#i-search"/></svg>Caută</div><div><svg class="i"><use href="#i-down"/></svg>Descărcări</div><div><svg class="i"><use href="#i-disk"/></svg>Stocare</div><div class="on"><svg class="i"><use href="#i-gear"/></svg>Setări</div></div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- E. DARK + BLUE accent -->
+  <div class="cap"><h3>E · Temă întunecată + accent albastru</h3>
+  <div class="phone acc-blue">
+    <div class="status"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+    <div class="scroll">
+      <div class="navrow"></div>
+      <h1>Caută</h1>
+      <div class="searchbar lg" style="color:var(--text)"><svg class="i s" style="color:var(--muted)"><use href="#i-search"/></svg>blender open movie</div>
+      <div class="chips"><span class="chip"><svg class="i s"><use href="#i-clip"/></svg>Lipește link</span><span class="chip on"><svg class="i s"><use href="#i-music"/></svg>Audio</span><span class="chip"><svg class="i s"><use href="#i-film"/></svg>Video 720p</span></div>
+      <div class="row"><div class="art wide" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"><span class="badge">7:45</span></div><div class="meta"><b>Spring – Blender Open Movie</b><small>Blender Studio</small></div><span class="dl done"><svg class="i s"><use href="#i-check"/></svg></span></div>
+      <div class="row"><div class="art wide" style="background-image:url(https://i.ytimg.com/vi/l5OZu-IrXpw/mqdefault.jpg)"><span class="badge">6:31</span></div><div class="meta"><b>Singularity – Painterly Space Adventure</b><small>Blender Studio</small></div><span class="dl" style="background:rgba(10,132,255,.16)"><svg class="i s"><use href="#i-down"/></svg></span></div>
+      <div class="row"><div class="art wide" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"><span class="badge">14:48</span></div><div class="meta"><b>Sintel – Open Movie by Blender</b><small>Blender</small></div><span class="dl" style="background:rgba(10,132,255,.16)"><svg class="i s"><use href="#i-down"/></svg></span></div>
+      <div class="row"><div class="art wide" style="background-image:url(https://i.ytimg.com/vi/R6MlUcmOul8/mqdefault.jpg)"><span class="badge">12:14</span></div><div class="meta"><b>Tears of Steel</b><small>Blender</small></div><span class="dl" style="background:rgba(10,132,255,.16)"><svg class="i s"><use href="#i-down"/></svg></span></div>
+    </div>
+    <div class="mini"><div class="art" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"></div><div class="meta"><b>Spring – Blender Open Movie</b><small>Blender Studio</small></div><div class="ctl"><svg class="i l"><use href="#i-pause"/></svg><svg class="i"><use href="#i-next"/></svg></div><div class="prog"></div></div>
+    <div class="tabbar"><div><svg class="i"><use href="#i-lib"/></svg>Bibliotecă</div><div class="on"><svg class="i"><use href="#i-search"/></svg>Caută</div><div><svg class="i"><use href="#i-down"/></svg>Descărcări</div><div><svg class="i"><use href="#i-disk"/></svg>Stocare</div><div><svg class="i"><use href="#i-gear"/></svg>Setări</div></div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- F. LIGHT + GREEN, player -->
+  <div class="cap"><h3>F · Temă deschisă + accent verde</h3>
+  <div class="phone light acc-green">
+    <div class="status"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+    <div class="scroll">
+      <div class="navrow"></div>
+      <h1>Descărcări</h1>
+      <div class="sub">1 în lucru</div>
+      <div class="qcard"><div class="row"><div class="art wide" style="background-image:url(https://i.ytimg.com/vi/R6MlUcmOul8/mqdefault.jpg)"></div><div class="meta"><b>Tears of Steel</b><small><span class="pill v">1080p</span>Descarc video</small></div><span class="icbtn"><svg class="i s"><use href="#i-x"/></svg></span></div>
+        <div class="bar"><i style="width:64%"></i></div><div class="qstat"><span>264 / 412 MB</span><span>18,4 MB/s · 64%</span></div></div>
+      <div class="section-t">Terminate</div>
+      <div class="row"><div class="art" style="background-image:url(https://i.ytimg.com/vi/l5OZu-IrXpw/mqdefault.jpg)"></div><div class="meta"><b>Singularity – Painterly Space Adventure</b><small><svg class="i s" style="color:var(--ok)"><use href="#i-check"/></svg>Gata · 6,3 MB</small></div></div>
+    </div>
+    <div class="mini"><div class="art" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"></div><div class="meta"><b>Spring – Blender Open Movie</b><small>Blender Studio</small></div><div class="ctl"><svg class="i l"><use href="#i-pause"/></svg><svg class="i"><use href="#i-next"/></svg></div><div class="prog"></div></div>
+    <div class="tabbar"><div><svg class="i"><use href="#i-lib"/></svg>Bibliotecă</div><div><svg class="i"><use href="#i-search"/></svg>Caută</div><div class="on"><svg class="i"><use href="#i-down"/></svg>Descărcări<span class="cnt">1</span></div><div><svg class="i"><use href="#i-disk"/></svg>Stocare</div><div><svg class="i"><use href="#i-gear"/></svg>Setări</div></div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- G. PLAYLIST REORDER -->
+  <div class="cap"><h3>G · Reordonare playlist (ține apăsat și trage)</h3>
+  <div class="phone">
+    <div class="status"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+    <div class="scroll">
+      <div class="navrow"><span style="display:flex;align-items:center"><svg class="i"><use href="#i-left"/></svg>Bibliotecă</span><span style="font-size:17px;font-weight:600">Gata</span></div>
+      <h1>Pentru drum</h1>
+      <div class="sub">24 elemente · 412 MB · <span style="color:var(--accent)">Mod reordonare</span></div>
+      <div class="row"><span class="grip"><svg class="i"><use href="#i-sort"/></svg></span><div class="art" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"></div><div class="meta"><b>Spring – Blender Open Movie</b><small><span class="pill a">AUDIO</span>7:44</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row dragging"><span class="grip"><svg class="i"><use href="#i-sort"/></svg></span><div class="art" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"></div><div class="meta"><b>Sintel – Open Movie</b><small><span class="pill a">AUDIO</span>14:48</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="drop"></div>
+      <div class="row"><span class="grip"><svg class="i"><use href="#i-sort"/></svg></span><div class="art" style="background-image:url(https://i.ytimg.com/vi/l5OZu-IrXpw/mqdefault.jpg)"></div><div class="meta"><b>Singularity – Painterly Space Adventure</b><small><span class="pill a">AUDIO</span>6:31</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row"><span class="grip"><svg class="i"><use href="#i-sort"/></svg></span><div class="art" style="background-image:url(https://i.ytimg.com/vi/R6MlUcmOul8/mqdefault.jpg)"></div><div class="meta"><b>Tears of Steel</b><small><span class="pill v">VIDEO 720p</span>12:14</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row"><span class="grip"><svg class="i"><use href="#i-sort"/></svg></span><div class="art" style="background-image:url(https://i.ytimg.com/vi/TLkA0RELQ1g/mqdefault.jpg)"></div><div class="meta"><b>Elephants Dream</b><small><span class="pill a">AUDIO</span>10:53</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row"><span class="grip"><svg class="i"><use href="#i-sort"/></svg></span><div class="art" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg)"></div><div class="meta"><b>Big Buck Bunny 60fps 4K</b><small><span class="pill v">VIDEO 360p</span>10:34</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <p style="color:var(--muted);font-size:13px;text-align:center;margin-top:14px">Ține apăsat pe ≡ și trage pentru a muta · ✕ scoate din playlist</p>
+    </div>
+    <div class="tabbar"><div class="on"><svg class="i"><use href="#i-lib"/></svg>Bibliotecă</div><div><svg class="i"><use href="#i-search"/></svg>Caută</div><div><svg class="i"><use href="#i-down"/></svg>Descărcări</div><div><svg class="i"><use href="#i-disk"/></svg>Stocare</div><div><svg class="i"><use href="#i-gear"/></svg>Setări</div></div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- H. SEARCH HISTORY -->
+  <div class="cap"><h3>H · Istoric căutări (✕ șterge o căutare)</h3>
+  <div class="phone">
+    <div class="status"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+    <div class="scroll">
+      <div class="navrow"></div>
+      <h1>Caută</h1>
+      <div class="searchbar lg" style="border:1.5px solid var(--accent)"><svg class="i s"><use href="#i-search"/></svg><span style="color:var(--text)">|</span></div>
+      <div class="chips"><span class="chip"><svg class="i s"><use href="#i-clip"/></svg>Lipește link</span><span class="chip on"><svg class="i s"><use href="#i-music"/></svg>Audio</span><span class="chip"><svg class="i s"><use href="#i-film"/></svg>Video 720p</span></div>
+      <div class="section-t">Căutări recente <span style="font-size:15px;color:var(--accent);font-weight:500">Șterge tot</span></div>
+      <div class="hist"><svg class="i s"><use href="#i-retry"/></svg><span>blender open movie</span><span class="hx"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="hist"><svg class="i s"><use href="#i-retry"/></svg><span>muzică relaxare pian</span><span class="hx"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="hist"><svg class="i s"><use href="#i-link"/></svg><span>youtu.be/aqz-KE-bpKQ</span><span class="hx"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="hist"><svg class="i s"><use href="#i-retry"/></svg><span>podcast istorie</span><span class="hx"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="hist"><svg class="i s"><use href="#i-retry"/></svg><span>sintel soundtrack</span><span class="hx"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <p style="color:var(--muted);font-size:13px;margin-top:12px">Ultimele 20 de căutări, păstrate doar pe telefon.</p>
+    </div>
+    <div class="tabbar"><div><svg class="i"><use href="#i-lib"/></svg>Bibliotecă</div><div class="on"><svg class="i"><use href="#i-search"/></svg>Caută</div><div><svg class="i"><use href="#i-down"/></svg>Descărcări</div><div><svg class="i"><use href="#i-disk"/></svg>Stocare</div><div><svg class="i"><use href="#i-gear"/></svg>Setări</div></div>
+    <div class="home-ind"></div>
+  </div></div>
+  <!-- I. PORTRAIT VIDEO, BIGGER -->
+  <div class="cap"><h3>I · Video în portret, mai mare (pe toată lățimea)</h3>
+  <div class="phone">
+    <div class="player">
+      <div class="bgimg" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg)"></div><div class="shade"></div>
+      <div class="status" style="position:relative"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+      <div class="in" style="padding:14px 0 0">
+        <div class="grab"></div>
+        <div class="vid-edge" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg)"><span class="vhint">Dublu-tap: mărește</span></div>
+        <div style="padding:0 28px">
+          <div class="ptitle" style="margin-top:22px"><div><b>Big Buck Bunny 60fps 4K</b><small>Blender</small></div><span class="more"><svg class="i s"><use href="#i-dots"/></svg></span></div>
+          <div class="slider" style="margin-top:20px"><i style="width:32%"></i></div>
+          <div class="times"><span>3:22</span><span>-7:12</span></div>
+          <div class="pctl"><svg class="i xl"><use href="#i-prev"/></svg><span class="play"><svg class="i xl"><use href="#i-pause"/></svg></span><svg class="i xl"><use href="#i-next"/></svg></div>
+          <div class="psec" style="align-items:center"><svg class="i"><use href="#i-shuffle"/></svg><span class="speed">1×</span><svg class="i"><use href="#i-list"/></svg><svg class="i"><use href="#i-repeat"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <div class="home-ind"></div>
+  </div></div>
+
+  <!-- I2. PORTRAIT VIDEO, ZOOMED (double tap) -->
+  <div class="cap"><h3>I2 · După dublu-tap: umple mai mult (se taie marginile)</h3>
+  <div class="phone">
+    <div class="player">
+      <div class="bgimg" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg)"></div><div class="shade"></div>
+      <div class="status" style="position:relative"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+      <div class="in" style="padding:14px 0 0">
+        <div class="grab"></div>
+        <div class="vid-edge zoom" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg)"><span class="vhint">Dublu-tap: normal</span></div>
+        <div style="padding:0 28px">
+          <div class="ptitle" style="margin-top:18px"><div><b>Big Buck Bunny 60fps 4K</b><small>Blender</small></div><span class="more"><svg class="i s"><use href="#i-dots"/></svg></span></div>
+          <div class="slider" style="margin-top:16px"><i style="width:32%"></i></div>
+          <div class="times"><span>3:22</span><span>-7:12</span></div>
+          <div class="pctl" style="margin-top:14px"><svg class="i xl"><use href="#i-prev"/></svg><span class="play"><svg class="i xl"><use href="#i-pause"/></svg></span><svg class="i xl"><use href="#i-next"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <div class="home-ind"></div>
+  </div></div>
+</div>
+<div class="page" style="padding-top:0">
+  <!-- J. LANDSCAPE VIDEO, controls visible -->
+  <div class="cap land"><h3>J · Landscape: video pe tot ecranul (comenzi afișate la atingere)</h3>
+  <div class="phone landphone">
+    <div class="lv" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg)"></div>
+    <div class="lov">
+      <div class="ltop"><span class="lbtn"><svg class="i"><use href="#i-chev-down"/></svg></span><div><b>Big Buck Bunny 60fps 4K</b><small>Blender</small></div><span class="speed" style="margin-left:auto">1×</span><span class="lbtn"><svg class="i s"><use href="#i-dots"/></svg></span></div>
+      <div class="lmid"><svg class="i xl"><use href="#i-prev"/></svg><span class="play"><svg class="i xl"><use href="#i-pause"/></svg></span><svg class="i xl"><use href="#i-next"/></svg></div>
+      <div class="lbot"><span>3:22</span><div class="slider" style="flex:1;margin:0"><i style="width:32%"></i></div><span>-7:12</span></div>
+    </div>
+  </div></div>
+  <!-- J2. LANDSCAPE VIDEO, controls hidden -->
+  <div class="cap land"><h3>J2 · Landscape: după 3 secunde comenzile dispar</h3>
+  <div class="phone landphone">
+    <div class="lv" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg)"></div>
+  </div></div>
+</div>
+<div class="page" style="padding-top:0">
+  <!-- K. UP NEXT SHEET -->
+  <div class="cap"><h3>K · Lista „Urmează” (din player)</h3>
+  <div class="phone">
+    <div class="player">
+      <div class="bgimg" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"></div><div class="shade"></div>
+      <div class="status" style="position:relative"><span>9:41</span><div class="island"></div><span class="r">▮▮▮ 100</span></div>
+    </div>
+    <div class="dim" style="background:rgba(0,0,0,.35)"></div>
+    <div class="sheet upnext">
+      <div class="grab"></div>
+      <div class="un-h"><b>Acum se redă</b><span class="un-tags"><span class="tag on"><svg class="i s"><use href="#i-shuffle"/></svg>Amestecat</span><span class="tag"><svg class="i s"><use href="#i-repeat"/></svg>Repetă</span></span></div>
+      <div class="row un-now"><div class="art" style="background-image:url(https://i.ytimg.com/vi/WhWc3b3KhnY/mqdefault.jpg)"></div><div class="meta"><b>Spring – Blender Open Movie</b><small><span class="eq"><i style="height:9px"></i><i style="height:14px"></i><i style="height:6px"></i></span>Blender Studio · 7:44</small></div></div>
+      <div class="un-h" style="margin-top:14px"><b>Urmează</b><span class="muted" style="font-size:13px">5 elemente · 52 min</span></div>
+      <div class="row un"><span class="n">1</span><div class="art" style="background-image:url(https://i.ytimg.com/vi/eRsGyueVLvQ/mqdefault.jpg)"></div><div class="meta"><b>Sintel – Open Movie</b><small><span class="pill a">AUDIO</span>Blender · 14:48</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row un"><span class="n">2</span><div class="art" style="background-image:url(https://i.ytimg.com/vi/R6MlUcmOul8/mqdefault.jpg)"></div><div class="meta"><b>Tears of Steel</b><small><span class="pill v">VIDEO 720p</span>Blender · 12:14</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row un"><span class="n">3</span><div class="art" style="background-image:url(https://i.ytimg.com/vi/l5OZu-IrXpw/mqdefault.jpg)"></div><div class="meta"><b>Singularity – Painterly Space Adventure</b><small><span class="pill a">AUDIO</span>Blender Studio · 6:31</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row un"><span class="n">4</span><div class="art" style="background-image:url(https://i.ytimg.com/vi/TLkA0RELQ1g/mqdefault.jpg)"></div><div class="meta"><b>Elephants Dream</b><small><span class="pill a">AUDIO</span>Blender · 10:53</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <div class="row un"><span class="n">5</span><div class="art" style="background-image:url(https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg)"></div><div class="meta"><b>Big Buck Bunny 60fps 4K</b><small><span class="pill v">VIDEO 360p</span>Blender · 10:34</small></div><span class="rm"><svg class="i s"><use href="#i-x"/></svg></span></div>
+      <p class="muted" style="font-size:12px;text-align:center;margin:10px 0 0">Atinge un element ca să sari la el · ✕ îl scoate din coadă</p>
+    </div>
+    <div class="home-ind"></div>
+  </div></div>
+</div>
+</body></html>
